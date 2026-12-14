@@ -1,9 +1,9 @@
 #!/usr/bin/env python3
-"""market_watch.py — 盘面提醒（仅提醒，非信号）: broad discretionary-assist scanner. Alert-only: never places orders, never uses exchange keys.
+"""market_watch.py — 盘面提醒（仅提醒，非信号）: broad discretionary-assist scanner. Alert-only: never places orders, never uses exchange keys, never sends Telegram.
 Detects (closed candles only): liquidity sweeps, CHoCH/BOS, FVG/OB return, SNR test/break/retest, MACD(+RSI) divergence & H4 zero-axis, volume spikes,
 EMA 20/60/120/200 tests/crosses, double top/bottom. Merges events of one zone into one message per symbol; push tier vs journal tier.
 Usage: python3 market_watch.py [--dry-run|--no-send] [--quiet] [--asof 'YYYY-MM-DD HH:MM' (MYT)] [--symbols XAUUSD,BTCUSDT]   (details: README_market_watch.md)"""
-import os, sys, json, math, argparse, subprocess, tempfile, time
+import os, sys, json, math, argparse, tempfile, time
 import numpy as np, pandas as pd
 from numba import njit
 HERE = os.path.dirname(os.path.abspath(__file__)); ST = os.path.dirname(HERE)
@@ -23,7 +23,7 @@ M15_TRIG = {"choch", "div_reg"}
 CFG = {"push_score": 10.5, "push_min_cats": 2, "new_w_min": 1.0, "journal_score": 6.0, "cluster_atr": 1.5, "push_cooldown_min": 180, "new_lb_min": 45,
        "disp_atr": 1.0, "vol_x": {"M15": 3.0, "H1": 2.5, "H4": 2.0}, "stale_min": 45}
 CACHE = os.path.join(HERE, "mw_cache"); os.makedirs(CACHE, exist_ok=True)
-STATE = os.path.join(HERE, "market_watch_state.json"); JOURNAL = os.path.join(HERE, "market_watch_journal.jsonl"); TG = os.path.join(ST, "tg_send.py")
+STATE = os.path.join(HERE, "market_watch_state.json"); JOURNAL = os.path.join(HERE, "market_watch_journal.jsonl")
 UA = {"User-Agent": "Mozilla/5.0"}
 LAST = {}; ERRORS = []; WANT_CTX = False      # dashboard exporter hooks: per-symbol context of the last scan (filled only when it asks)
 MIN_PEN = 0.05
@@ -49,6 +49,21 @@ def m15_from_1m(df):
     ts = df.ts.values.astype(np.int64); k = ts // M15
     return agg(df, k, k * M15)
 
+HIST_DAYS = 280   # enough closed 15m history for D1 EMA200 warmup when no local seed exists
+OHLC = ["ts", "open", "high", "low", "close", "volume"]
+SRC_FILE = os.path.join(CACHE, "sources.json")
+BINANCE_SRC = "Binance USDT-M 合约公开 K 线"
+BITGET_SRC = "Bitget 公开 K 线（Binance 失败后的备用，成交量口径与 Binance 不同）"
+
+def _srcmap():
+    try: return json.load(open(SRC_FILE, encoding="utf-8"))
+    except Exception: return {}
+def _remember_source(sym, source):
+    d = _srcmap(); d[sym] = source
+    fd, tmp = tempfile.mkstemp(dir=CACHE, suffix=".tmp"); os.close(fd)
+    with open(tmp, "w", encoding="utf-8") as f: json.dump(d, f, ensure_ascii=False)
+    os.replace(tmp, SRC_FILE)
+
 def _binance(sym, start, now):
     import requests
     rows = []
@@ -57,56 +72,186 @@ def _binance(sym, start, now):
         if not d: break
         rows += [x[:6] for x in d]; start = int(d[-1][0]) + M15
         if len(d) < 1500 or start > now: break
-    df = pd.DataFrame(rows, columns=["ts", "open", "high", "low", "close", "volume"]).astype(float); df["ts"] = df.ts.astype("int64"); return df
+    df = pd.DataFrame(rows, columns=OHLC).astype(float); df["ts"] = df.ts.astype("int64"); return df
 
 def _bitget(sym):
     import requests
     r = requests.get("https://api.bitget.com/api/v2/mix/market/candles", params={"symbol": sym, "productType": "USDT-FUTURES", "granularity": "15m", "limit": 1000}, headers=UA, timeout=15).json()
     if r.get("code") != "00000": raise RuntimeError(str(r)[:100])
-    df = pd.DataFrame([x[:6] for x in r["data"]], columns=["ts", "open", "high", "low", "close", "volume"]).astype(float); df["ts"] = df.ts.astype("int64"); return df
+    df = pd.DataFrame([x[:6] for x in r["data"]], columns=OHLC).astype(float); df["ts"] = df.ts.astype("int64"); return df
+
+def _bitget_history(sym, start, now, granularity="15m"):
+    """Public history, newest page first walking backward. No API key. Limit 200 per page."""
+    import requests
+    rows = []; end = int(now); prev_oldest = None; pages = 0; hit429 = 0
+    while pages < 250:
+        pages += 1
+        r = requests.get("https://api.bitget.com/api/v2/mix/market/history-candles", params={"symbol": sym, "productType": "USDT-FUTURES", "granularity": granularity, "endTime": str(int(end)), "limit": "200"}, headers=UA, timeout=20)
+        if r.status_code == 429:
+            hit429 += 1
+            if hit429 > 8: r.raise_for_status()
+            time.sleep(1.5); pages -= 1; continue
+        hit429 = 0; r.raise_for_status(); j = r.json()
+        if str(j.get("code")) != "00000": raise RuntimeError(str(j)[:140])
+        data = j.get("data") or []
+        if not data: break
+        batch = []
+        for x in data:
+            ts = int(float(x[0])); batch.append(ts)
+            if ts + M15 <= now: rows.append((ts, float(x[1]), float(x[2]), float(x[3]), float(x[4]), float(x[5])))
+        oldest = min(batch)
+        if pages % 20 == 0: print(f"  {sym} Bitget 历史第 {pages} 页，最早 {myt(oldest)}", flush=True)
+        if oldest <= start or len(data) < 200: break
+        if prev_oldest is not None and oldest >= prev_oldest: break
+        prev_oldest = oldest; end = oldest - 1; time.sleep(0.06)
+    if not rows: return pd.DataFrame(columns=OHLC)
+    df = pd.DataFrame(rows, columns=OHLC); df["ts"] = df.ts.astype("int64")
+    return df.drop_duplicates("ts").sort_values("ts").reset_index(drop=True)
+
+def _bitget_closed(sym, start, now):
+    hist = _bitget_history(sym, start, now)
+    try:
+        recent = _bitget(sym); recent = recent[recent.ts + M15 <= now]
+        hist = pd.concat([hist, recent], ignore_index=True).drop_duplicates("ts", keep="last").sort_values("ts").reset_index(drop=True)
+    except Exception as e:
+        print(f"  {sym} Bitget 最新 K 线合并失败：{e}", flush=True)
+    if len(hist): hist = hist[hist.ts >= start - M15].reset_index(drop=True)
+    return hist
 
 def _read_cache(p):
-    c = pd.read_csv(p, on_bad_lines="skip").dropna(); c["ts"] = c.ts.astype("int64"); return c.drop_duplicates("ts").sort_values("ts").reset_index(drop=True)
-def _append_cache(p, df): df.to_csv(p, mode="a", header=False, index=False)
+    c = pd.read_csv(p, on_bad_lines="skip").dropna(subset=["ts", "open", "high", "low", "close"])
+    c["ts"] = c.ts.astype("int64"); c["volume"] = pd.to_numeric(c["volume"], errors="coerce").fillna(0.0)
+    return c.drop_duplicates("ts").sort_values("ts").reset_index(drop=True)
+def _append_cache(p, df): df[OHLC].to_csv(p, mode="a", header=False, index=False)
+def _write_full(p, df):
+    fd, tmp = tempfile.mkstemp(dir=os.path.dirname(os.path.abspath(p)), suffix=".tmp"); os.close(fd)
+    df[OHLC].to_csv(tmp, index=False); os.replace(tmp, p)
 
 def load_crypto(sym, now, topup=True):
-    """15m closed bars. Cache mw_cache/<sym>_15m.csv (append-only) seeded from research Binance klines; topped up from Binance USDT-M (fallback Bitget)."""
-    p = os.path.join(CACHE, f"{sym}_15m.csv"); note = {"source": "Binance USDT-M 合约公开 K 线", "errors": [], "vol_type": "real"}
-    if not os.path.exists(p):
-        seed = pd.read_csv(os.path.join(ST, "research", "data", f"binance_{sym}_15m.csv.gz")).rename(columns={"open_time": "ts"})[["ts", "open", "high", "low", "close", "volume"]]
-        fd, tmp = tempfile.mkstemp(dir=CACHE, suffix=".tmp"); os.close(fd); seed.to_csv(tmp, index=False); os.replace(tmp, p)
-    c = _read_cache(p); last_end = int(c.ts.iloc[-1]) + M15
-    if topup and last_end < now - M15:
-        fresh = None
-        try: fresh = _binance(sym, last_end, now)
+    """15m closed bars. Cache mw_cache/<sym>_15m.csv. Binance USDT-M public klines, Bitget public history when Binance fails (HTTP 451 on US runners)."""
+    p = os.path.join(CACHE, f"{sym}_15m.csv"); saved = _srcmap().get(sym)
+    note = {"source": saved or BINANCE_SRC, "errors": [], "vol_type": "real"}
+    c = _read_cache(p) if os.path.exists(p) and os.path.getsize(p) > 0 else pd.DataFrame(columns=OHLC)
+    start = (int(c.ts.iloc[-1]) + M15) if len(c) else int(now - HIST_DAYS * DAY)
+    if topup and (len(c) == 0 or start < now - M15):
+        fresh = None; print(f"加载 {sym}（从 {myt(start)} 补 K 线）", flush=True)
+        try:
+            fresh = _binance(sym, start, now); note["source"] = BINANCE_SRC
         except Exception as e:
-            note["errors"].append("binance:" + str(e)[:80])
-            try: fresh = _bitget(sym); note["source"] = "Bitget 公开 K 线（Binance 失败后的备用，成交量口径与 Binance 不同）"
+            note["errors"].append("binance:" + str(e)[:80]); print(f"{sym} Binance 不可用，改用 Bitget（{str(e)[:80]}）", flush=True)
+            try:
+                fresh = _bitget_closed(sym, start, now); note["source"] = BITGET_SRC
             except Exception as e2: note["errors"].append("bitget:" + str(e2)[:80])
         if fresh is not None and len(fresh):
-            fresh = fresh[(fresh.ts > int(c.ts.iloc[-1])) & (fresh.ts + M15 <= int(time.time() * 1000))].sort_values("ts").drop_duplicates("ts")
-            if len(fresh): _append_cache(p, fresh[["ts", "open", "high", "low", "close", "volume"]]); c = pd.concat([c, fresh]).reset_index(drop=True)
-    c = c[c.ts + M15 <= now].reset_index(drop=True)
-    note["last_end"] = int(c.ts.iloc[-1]) + M15; return c, note
+            fresh = fresh[fresh.ts + M15 <= int(time.time() * 1000)].sort_values("ts").drop_duplicates("ts")
+            if len(c): fresh = fresh[fresh.ts > int(c.ts.iloc[-1])]
+            if len(fresh):
+                if len(c): _append_cache(p, fresh); c = pd.concat([c, fresh], ignore_index=True)
+                else: c = fresh.reset_index(drop=True); _write_full(p, c)
+            _remember_source(sym, note["source"])
+    c = c[c.ts + M15 <= now].reset_index(drop=True) if len(c) else c
+    if len(c) == 0: raise RuntimeError(f"{sym} 没有 K 线（{'；'.join(note['errors'])[:160]}）")
+    note["last_end"] = int(c.ts.iloc[-1]) + M15
+    print(f"{sym} {len(c)} 根 M15 至 {myt(note['last_end'])}｜{note['source'][:48]}", flush=True)
+    return c, note
 
-GOLD_CACHE = os.path.join(CACHE, "XAUUSD_15m.csv")
+GOLD_CACHE = os.path.join(CACHE, "XAUUSD_15m.csv"); GOLD_VOL = "tick"
+GOLD_BASIS = os.path.join(CACHE, "gold_basis.txt")
+def _duka_recent(days):
+    df1, n1 = D.gold_1m(days); rec = m15_from_1m(df1); rec = rec[rec.ts + M15 <= n1["last_bar_end"]].reset_index(drop=True)
+    return rec, n1
+def _basis_vs_bitget(bitget_df, duka_df):
+    """Median Dukascopy close minus Bitget close on shared 15m opens. None if the overlap is too small."""
+    if bitget_df is None or duka_df is None or not len(bitget_df) or not len(duka_df): return None
+    a = bitget_df.drop_duplicates("ts").set_index("ts"); b = duka_df.drop_duplicates("ts").set_index("ts")
+    common = a.index.intersection(b.index)
+    if len(common) < 20: return None
+    return float(np.median(b.loc[common, "close"].to_numpy(dtype=float) - a.loc[common, "close"].to_numpy(dtype=float)))
+def _shift_ohlc(df, basis):
+    if df is None or not len(df) or basis is None: return df
+    out = df.copy()
+    for c in ("open", "high", "low", "close"): out[c] = out[c] + basis
+    return out
+def _read_basis():
+    try: return open(GOLD_BASIS, encoding="utf-8").read().strip()
+    except Exception: return ""
+def _write_basis(text):
+    fd, tmp = tempfile.mkstemp(dir=CACHE, suffix=".tmp"); os.close(fd)
+    with open(tmp, "w", encoding="utf-8") as f: f.write(str(text))
+    os.replace(tmp, GOLD_BASIS)
 def load_gold(now, topup=True, build_days=560):
-    """Gold 15m: cache (append-only, bars older than 3 days) + last 5 days of Dukascopy 1m (re-fetched each run; Bitget XAUUSDT bridges a stale feed, volume NaN)."""
+    """Gold 15m. Recent bars: Dukascopy 1m (Bitget 1m bridges a stale feed). Long history: Bitget XAUUSDT 15m, shifted onto Dukascopy when the two overlap.
+    Dukascopy day files are too slow and flaky from US runners to rebuild a year of 1m data every cold start."""
+    print("加载 XAUUSD …", flush=True)
     note = {"source": "Dukascopy XAUUSD BID（公开，非 XM 报价，与 XM GOLD# 约差几个点）", "errors": [], "vol_type": "tick"}
-    cache = _read_cache(GOLD_CACHE) if os.path.exists(GOLD_CACHE) else None
-    if cache is None or len(cache) < 20000:
-        df1, n1 = D.gold_1m(build_days); m = m15_from_1m(df1); m = m[m.ts + M15 <= n1["last_bar_end"]]
-        cut = int(time.time() * 1000) - 3 * DAY; cache = m[m.ts + M15 <= cut].reset_index(drop=True)
-        fd, tmp = tempfile.mkstemp(dir=CACHE, suffix=".tmp"); os.close(fd); cache.to_csv(tmp, index=False); os.replace(tmp, GOLD_CACHE)
-    if topup:
-        df1, n1 = D.gold_1m(5); note["source"] = n1["source"]; note["errors"] += n1.get("fetch_errors", []); note["fallback"] = n1.get("fallback_from")
-        rec = m15_from_1m(df1); rec = rec[rec.ts + M15 <= n1["last_bar_end"]]
-        m = pd.concat([cache[cache.ts < rec.ts.min()], rec]).drop_duplicates("ts", keep="last").sort_values("ts").reset_index(drop=True)
-        cut = int(time.time() * 1000) - 3 * DAY; nc = m[(m.ts + M15 <= cut) & (m.ts > int(cache.ts.iloc[-1]))]
-        if len(nc): _append_cache(GOLD_CACHE, nc[["ts", "open", "high", "low", "close", "volume"]])
-        note["last_end_feed"] = n1["last_bar_end"]
-    else: m = cache
-    m = m[m.ts + M15 <= now].reset_index(drop=True); note["last_end"] = int(m.ts.iloc[-1]) + M15; return m, note
+    cache = _read_cache(GOLD_CACHE) if os.path.exists(GOLD_CACHE) and os.path.getsize(GOLD_CACHE) > 0 else None
+    flag = os.path.join(CACHE, "gold_hist_ok.txt"); fresh_m = None
+    if cache is None or (len(cache) < 20000 and not os.path.exists(flag)):
+        start = int(now - 360 * DAY)
+        print("XAUUSD 历史用 Bitget XAUUSDT 15m（Dukascopy 逐日文件在这台网络上过慢；最近几天仍优先 Dukascopy）", flush=True)
+        bg = _bitget_closed("XAUUSDT", start, now)
+        if len(bg) < 1000: raise RuntimeError("Bitget 黄金历史不足（%d 根）" % len(bg))
+        rec = n1 = None
+        try: rec, n1 = _duka_recent(5)
+        except Exception as e:
+            note["errors"].append("dukascopy:" + str(e)[:80]); print(f"XAUUSD Dukascopy 最近 5 天失败：{e}", flush=True)
+        basis = _basis_vs_bitget(bg, rec) if rec is not None and len(rec) else None
+        if basis is not None:
+            bg = _shift_ohlc(bg, basis); _write_basis(f"{basis:.6f}")
+            fresh_m = pd.concat([bg[bg.ts < int(rec.ts.min())], rec], ignore_index=True)
+            note["source"] = n1["source"] + ("；更早的 K 线是 Bitget XAUUSDT 15m，已按价差 %+.2f 平移到 Dukascopy" % basis)
+            note["errors"] += list(n1.get("fetch_errors") or []); note["fallback"] = n1.get("fallback_from"); note["vol_type"] = "tick"
+            if n1.get("fallback_err"): note["errors"].append("bridge:" + str(n1["fallback_err"])[:80])
+        else:
+            fresh_m = bg; _write_basis("native"); note["vol_type"] = "real"
+            note["source"] = "Bitget XAUUSDT 15m（Dukascopy 最近几天没对齐上，公开永续报价，不是 tick 量）"
+        fresh_m = fresh_m.drop_duplicates("ts", keep="last").sort_values("ts").reset_index(drop=True)
+        cut = int(time.time() * 1000) - 3 * DAY; built = fresh_m[fresh_m.ts + M15 <= cut].reset_index(drop=True)
+        if len(built) == 0: built = fresh_m.iloc[:-1].reset_index(drop=True) if len(fresh_m) > 1 else fresh_m
+        if len(built): _write_full(GOLD_CACHE, built)
+        cache = built; print(f"XAUUSD 历史缓存 {len(cache)} 根 M15", flush=True)
+        if len(cache) >= 6000:
+            with open(flag, "w", encoding="utf-8") as f: f.write(str(len(cache)))
+    if fresh_m is not None:
+        m = fresh_m
+    elif topup:
+        saved = _read_basis()
+        try:
+            rec, n1 = _duka_recent(5)
+            if len(rec) == 0: raise RuntimeError("黄金最近 5 天没有已收盘 K 线")
+            if saved == "native":
+                basis = _basis_vs_bitget(cache, rec)
+                if basis is not None: rec = _shift_ohlc(rec, -basis)   # keep the cached Bitget price scale
+            note["source"] = n1["source"] if saved != "native" else (n1["source"] + "；历史为 Bitget，最近几天已平移到同一报价")
+            note["errors"] += list(n1.get("fetch_errors") or []); note["fallback"] = n1.get("fallback_from"); note["vol_type"] = "tick"
+            if n1.get("fallback_err"): note["errors"].append("bridge:" + str(n1["fallback_err"])[:80])
+            if cache is not None and len(cache):
+                m = pd.concat([cache[cache.ts < int(rec.ts.min())], rec], ignore_index=True)
+                cut = int(time.time() * 1000) - 3 * DAY; nc = m[(m.ts + M15 <= cut) & (m.ts > int(cache.ts.iloc[-1]))]
+                if len(nc): _append_cache(GOLD_CACHE, nc[OHLC])
+            else: m = rec
+            m = m.drop_duplicates("ts", keep="last").sort_values("ts").reset_index(drop=True); note["last_end_feed"] = n1["last_bar_end"]
+        except Exception as e:
+            note["errors"].append("dukascopy:" + str(e)[:80]); print(f"XAUUSD Dukascopy 补数据失败，改用 Bitget 15m：{e}", flush=True)
+            start = int(cache.ts.iloc[-1]) + M15 if cache is not None and len(cache) else int(now - 10 * DAY)
+            fresh = _bitget_closed("XAUUSDT", max(start - M15, 0), now)
+            if saved not in ("", "native"):
+                try: fresh = _shift_ohlc(fresh, float(saved))
+                except Exception: pass
+            note["source"] = "Bitget XAUUSDT 15m（Dukascopy 失败后的备用）"; note["vol_type"] = "tick" if saved not in ("", "native") else "real"
+            if cache is not None and len(cache) and len(fresh):
+                fresh = fresh[fresh.ts > int(cache.ts.iloc[-1])]
+                if len(fresh): _append_cache(GOLD_CACHE, fresh[OHLC]); m = pd.concat([cache, fresh], ignore_index=True)
+                else: m = cache
+            else: m = fresh if len(fresh) else (cache if cache is not None else pd.DataFrame(columns=OHLC))
+            m = m.drop_duplicates("ts", keep="last").sort_values("ts").reset_index(drop=True)
+    else: m = cache if cache is not None else pd.DataFrame(columns=OHLC)
+    m = m[m.ts + M15 <= now].reset_index(drop=True)
+    if len(m) == 0: raise RuntimeError("黄金没有可用 K 线")
+    note["last_end"] = int(m.ts.iloc[-1]) + M15
+    global GOLD_VOL; GOLD_VOL = note.get("vol_type") or "tick"
+    print(f"XAUUSD {len(m)} 根 M15 至 {myt(note['last_end'])}｜{str(note['source'])[:80]}", flush=True)
+    return m, note
 
 def load_base(sym, now, topup=True): return load_gold(now, topup) if sym == "XAUUSD" else load_crypto(sym, now, topup)
 
@@ -164,6 +309,7 @@ def make_d1(h1, gold):
     d1["end"] = np.maximum(d1.end.values, nom); return d1
 
 def make_frames(m15, sym):
+    print(f"{sym} 计算指标 …", flush=True)
     gold = sym == "XAUUSD"; m15 = m15.reset_index(drop=True); ts = m15.ts.values.astype(np.int64)
     h1 = agg(m15, ts // H1, (ts // H1) * H1)
     if gold:
@@ -515,7 +661,7 @@ def fmt_message(sym, cls, ctx, t, test=False):
     L.append(f"上方：{lv(ctx['up'], '+')}")
     L.append(f"下方：{lv(ctx['dn'], '-')}")
     foot = f"ATR(H1) {P(ctx['atr_h1'])}"
-    if sym == "XAUUSD": foot += "｜量能为 tick 量｜Dukascopy 报价，与 XM 差几个点"
+    if sym == "XAUUSD": foot += ("｜量能为 tick 量｜Dukascopy 报价，与 XM 差几个点" if GOLD_VOL == "tick" else "｜量能为交易所成交量（Bitget XAUUSDT）｜报价与 XM 有差异")
     L.append(foot); return "\n".join(L)
 
 # ============================== state / journal ==============================
@@ -527,6 +673,18 @@ def save_state(p, st, now):
     fd, tmp = tempfile.mkstemp(dir=os.path.dirname(os.path.abspath(p)), suffix=".tmp")
     with os.fdopen(fd, "w") as f: json.dump(st, f)
     os.replace(tmp, p)
+def trim_journal(p, now, days=30):
+    """Keep the on-disk journal to the last `days` so Actions cache stays bounded. Detector scores are untouched."""
+    if not p or not os.path.exists(p): return 0
+    cut = now - days * DAY; kept = []
+    for l in open(p, encoding="utf-8"):
+        if not l.strip(): continue
+        try: r = json.loads(l)
+        except Exception: continue
+        if int(r.get("created_ms") or 0) >= cut: kept.append(l if l.endswith("\n") else l + "\n")
+    fd, tmp = tempfile.mkstemp(dir=os.path.dirname(os.path.abspath(p)) or ".", suffix=".tmp")
+    with os.fdopen(fd, "w", encoding="utf-8") as f: f.writelines(kept)
+    os.replace(tmp, p); return len(kept)
 def jrec(cl, ctx, sent, note):
     return {"id": f"mw-{pd.to_datetime(cl['te'], unit='ms', utc=True).tz_convert(D.MYT):%Y%m%d-%H%M}-{cl['sym']}-{'L' if cl['dir'] > 0 else 'S'}", "source": "market_watch", "created_ms": cl["te"], "created_myt": myt(cl["te"]), "logged_at": D.now_ms(),
             "symbol": cl["sym"], "dir": cl["dir"], "tier": cl["tier"], "score": cl["score"], "ncat": cl["ncat"], "cats": cl["cats"], "price": ctx["price"], "atr_h1": ctx["atr_h1"], "d1": ctx["d1"], "h4": ctx["h4"],
@@ -553,12 +711,13 @@ def scan_symbol(sym, now, state, a, out):
 
 def main():
     ap = argparse.ArgumentParser(description="盘面提醒扫描（仅提醒，非信号）")
-    ap.add_argument("--dry-run", action="store_true", help="只打印：不发送、不写日志、不写状态"); ap.add_argument("--no-send", action="store_true", help="写日志/状态但不发 Telegram")
+    ap.add_argument("--dry-run", action="store_true", help="只打印：不写日志、不写状态"); ap.add_argument("--no-send", action="store_true", help="写日志/状态。Telegram 已移除，此开关始终生效")
     ap.add_argument("--quiet", action="store_true", help="没有提醒时不输出任何东西"); ap.add_argument("--asof", default=None, help="MYT 'YYYY-MM-DD HH:MM'：按那个时刻回放（数据截到该时刻）")
     ap.add_argument("--asof-topup", action="store_true", help="--asof 时也联网补数据"); ap.add_argument("--symbols", default=",".join(SYMBOLS)); ap.add_argument("--state-file", default=STATE); ap.add_argument("--journal-file", default=JOURNAL)
     ap.add_argument("--test-message", action="store_true", help="消息加「测试消息，请忽略」前缀（用于验证送达格式）"); ap.add_argument("--show-events", action="store_true", help="打印近期所有原始事件（调试）")
     ap.add_argument("--build-cache", action="store_true", help="只建立/更新本地 K 线缓存")
-    a = ap.parse_args(); t0 = time.time()
+    a = ap.parse_args(); a.no_send = True   # Telegram sender removed; never send, never read keys
+    t0 = time.time()
     now = D.now_ms() if not a.asof else int(pd.Timestamp(a.asof).tz_localize(D.MYT).value // 10**6)
     out = (lambda *x: None) if a.quiet else print; errors = []
     if a.build_cache:
@@ -580,10 +739,7 @@ def main():
             npush_dry += len(pushes[:2])
             if pushes:
                 msg = fmt_message(sym, pushes[:2], ctx, now, test=a.test_message)
-                if a.dry_run or a.no_send: print("\n" + "=" * 50 + "\n" + msg + "\n" + "=" * 50)
-                else:
-                    r = subprocess.run([sys.executable, TG, msg], capture_output=True, text=True, timeout=40)
-                    if r.returncode != 0 or "ok" not in r.stdout: errors.append(f"{sym}: Telegram 发送失败：{(r.stdout + r.stderr)[-150:]}"); ok = False
+                print("\n" + "=" * 50 + "\n" + msg + "\n" + "=" * 50)
             out(f"{sym}：扫描完成（数据到 {myt(F['note']['last_end'])} MYT）事件 {sum(1 for e in ev if e['te'] > now - 45 * 60_000)}（近45分钟），推送 {len(pushes)}，日志 {len(jours)}")
             if a.dry_run or not ok: continue
             for c in pushes[:2]: print(f"盘面提醒已{'记录（未发送）' if a.no_send else '推送'}：{sym} {'偏多' if c['dir'] > 0 else '偏空'} 共振×{c['ncat']}（{'、'.join(CATN[x] for x in c['cats'])}）得分 {c['score']:.1f}｜{myt(now)} MYT")
@@ -596,7 +752,10 @@ def main():
             import traceback; errors.append(f"{sym}: {type(e).__name__}: {e}"); 
             if os.environ.get("MW_DEBUG"): traceback.print_exc()
     ERRORS[:] = errors
-    if not a.dry_run: save_state(a.state_file, state, now)
+    if not a.dry_run:
+        if not os.path.exists(a.journal_file): open(a.journal_file, "a").close()
+        save_state(a.state_file, state, now); nkeep = trim_journal(a.journal_file, now, 30)
+        if not a.quiet: print(f"日志保留 {nkeep} 条（最近 30 天）")
     if not a.quiet: print(f"\n完成：{'将推送' if a.dry_run else '推送'} {nsent if not a.dry_run else npush_dry}，仅日志 {nj}，用时 {time.time() - t0:.0f}s")
     for e in errors: print("错误：" + e, file=sys.stderr)
     return 1 if errors else 0

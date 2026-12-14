@@ -1,0 +1,116 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <meta name="color-scheme" content="dark">
+  <title>盘面提醒 · 仅提醒，非信号</title>
+  <meta name="description" content="比特币、以太坊、索尔、BNB、瑞波与黄金的盘面提醒。只提醒结构、流动性、均线和背离，不是交易信号。">
+  <link rel="icon" href="favicon.svg" type="image/svg+xml">
+  <link rel="stylesheet" href="styles.css">
+</head>
+<body>
+  <div class="banner" role="note">仅提醒，非信号 — 请自行判断</div>
+  <div class="wrap">
+    <header class="top">
+      <div>
+        <h1>盘面提醒</h1>
+        <p class="sub">黄金与五个 USDT 永续合约 · 扫流动性、结构、失衡、支撑阻力、背离、均线</p>
+      </div>
+      <div class="updated" id="updated" aria-live="polite">正在读取数据…</div>
+    </header>
+    <div id="stale" class="stale" hidden></div>
+    <div id="errors" class="errors" hidden></div>
+
+    <section class="panel">
+      <div class="toolbar">
+        <div class="group" id="syms" role="group" aria-label="品种"></div>
+        <div class="group" id="tfs" role="group" aria-label="周期"></div>
+        <div class="group checks" id="emas"></div>
+        <button type="button" id="btn-now" class="ghost">回到最新</button>
+      </div>
+      <div class="chart-box">
+        <div id="legend" class="legend">正在加载 K 线…</div>
+        <div id="chart-main" class="chart-main"></div>
+      </div>
+      <div class="subhead">成交量</div>
+      <div id="chart-vol" class="chart-sub"></div>
+      <div class="subhead">MACD（12, 26, 9）</div>
+      <div id="chart-macd" class="chart-sub macd"></div>
+      <p id="fine" class="fine"></p>
+      <p id="jump-note" class="fine" hidden></p>
+    </section>
+
+    <section class="panel">
+      <div class="section-head">
+        <h2>近 7 日提醒次数</h2>
+        <p class="hint">左柱为日志，右柱为推送。点击某一天只看当天。</p>
+      </div>
+      <div id="days" class="days"></div>
+      <div id="day-legend" class="day-legend"></div>
+    </section>
+
+    <div class="bottom">
+      <section class="panel">
+        <div class="section-head">
+          <h2>品种背景</h2>
+          <p class="hint">点击一行切换上方图表。区间按 H4 摆动高低。</p>
+        </div>
+        <div class="table-wrap">
+          <table id="ctx">
+            <thead>
+              <tr>
+                <th>品种</th>
+                <th>状态</th>
+                <th>现价</th>
+                <th>ATR(H1)</th>
+                <th>日线</th>
+                <th>4 小时</th>
+                <th>区间</th>
+                <th>上方</th>
+                <th>下方</th>
+                <th>数据至</th>
+                <th>7 日推送</th>
+                <th>7 日日志</th>
+                <th>最近</th>
+              </tr>
+            </thead>
+            <tbody></tbody>
+          </table>
+        </div>
+      </section>
+      <section class="panel">
+        <div class="section-head">
+          <h2>提醒</h2>
+          <p class="hint">点一条提醒，图表会跳到对应 K 线。推送约每天 2.5 条，日志约每天 14 条。</p>
+        </div>
+        <div class="filters">
+          <label>品种
+            <select id="f-sym"><option value="">全部</option></select>
+          </label>
+          <label>级别
+            <select id="f-tier">
+              <option value="">全部</option>
+              <option value="push">推送</option>
+              <option value="journal">日志</option>
+            </select>
+          </label>
+          <label>类型
+            <select id="f-type"><option value="">全部</option></select>
+          </label>
+          <button type="button" id="f-clear" class="ghost">清除筛选</button>
+        </div>
+        <div id="feed" class="feed"></div>
+      </section>
+    </div>
+
+    <footer>
+      <p>数据约每 15 分钟由公开行情重新扫描后发布。加密货币优先用 Binance USDT 永续公开 K 线，打不开时改用 Bitget；页面上的未收盘 K 线同样按这个顺序接实时行情。黄金用 Dukascopy 的 XAUUSD 买价 1 分钟线，按纽约 17:00 换日对齐 4 小时图；行情落后超过 20 分钟时用 Bitget XAUUSDT 补齐，超过 45 分钟则不再发提醒。</p>
+      <p>黄金成交量是 tick 量，不是真实成交额。历史回放里这些提醒没有方向优势：之后的跟随大约是 0 倍 ATR，落在提醒方向的大约一半。这里只描述盘面，不下单，也不构成交易信号。</p>
+    </footer>
+  </div>
+  <!-- lightweight-charts 4.2.3 https://github.com/tradingview/lightweight-charts -->
+  <script src="vendor/lightweight-charts.standalone.production.js"></script>
+  <script src="app.js"></script>
+</body>
+</html>

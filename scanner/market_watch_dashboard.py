@@ -9,7 +9,7 @@ import market_watch as M, smc_data as D, smc_assist as S
 DASH = os.path.join(HERE, "dashboard"); os.makedirs(DASH, exist_ok=True)
 OUT = os.path.join(DASH, "market_watch_dashboard.json"); SEED = os.path.join(DASH, "replay_seed.json"); META = os.path.join(DASH, "meta.json")
 NAMES = {"XAUUSD": "黄金 XAUUSD（XM GOLD#）", "BTCUSDT": "BTCUSDT", "ETHUSDT": "ETHUSDT", "SOLUSDT": "SOLUSDT", "BNBUSDT": "BNBUSDT", "XRPUSDT": "XRPUSDT"}
-DAYS = 7; MAX_ITEMS = 150; MAX_BYTES = 58_000; NEWLB = M.CFG["new_lb_min"] * 60_000
+DAYS = 7; MAX_ITEMS = 150; MAX_BYTES = 2_000_000; NEWLB = M.CFG["new_lb_min"] * 60_000
 
 def lines_for(events, t, n):
     ev = sorted(events, key=lambda e: -e["w"]); strong = [e for e in ev if e["w"] >= 1.0] or ev[:3]; out = []; seen = set(); percat = {}
@@ -23,11 +23,20 @@ def lines_for(events, t, n):
     return out
 
 def item(src, sym, t, d, tier, score, ncat, cats, events, price, uid, nl):
-    tfs = sorted({e["tf"] for e in events if e["w"] >= 1.0} or {e["tf"] for e in events}, key=lambda x: ["H4", "H1", "M15"].index(x))
-    return {"id": uid, "t": int(t), "tm": M.myt(t), "src": src, "sym": sym, "dir": int(d), "tier": tier, "score": round(float(score), 1), "ncat": int(ncat), "cats": [M.CATN.get(c, c) for c in cats], "tfs": tfs, "price": float(price), "lines": lines_for(events, t, nl)}
+    tfs = sorted({e["tf"] for e in events if e["w"] >= 1.0} or {e["tf"] for e in events}, key=lambda x: ["H4", "H1", "M15"].index(x) if x in ("H4", "H1", "M15") else 9)
+    rec = {"id": uid, "t": int(t), "tm": M.myt(t), "src": src, "sym": sym, "dir": int(d), "tier": tier, "score": round(float(score), 1), "ncat": int(ncat), "cats": [M.CATN.get(c, c) for c in cats], "tfs": tfs, "price": float(price), "lines": lines_for(events, t, nl)}
+    if events:
+        top = max(events, key=lambda e: e.get("w") or 0)
+        if top.get("te"): rec["focusT"] = int(top["te"]); rec["focusTf"] = top.get("tf") or (tfs[0] if tfs else "M15")
+    return rec
 
 def build_seed(days=10):
-    R = json.load(open(os.path.join(HERE, "calib_mw", "alerts_final.json"))); end = max(r["t"] for r in R); out = []
+    src = os.path.join(HERE, "calib_mw", "alerts_final.json")
+    if not os.path.exists(src):
+        with open(SEED, "w", encoding="utf-8") as f:
+            json.dump({"built_ms": int(time.time() * 1000), "end_ms": 0, "items": []}, f, ensure_ascii=False)
+        return 0
+    R = json.load(open(src)); end = max(r["t"] for r in R); out = []
     for r in R:
         if r["t"] < end - days * 86_400_000: continue
         if r["tier"] == "journal" and r["score"] < M.CFG["journal_score"]: continue
@@ -41,7 +50,7 @@ def nearest(x, price, atr):
     return {"price": x[0], "label": x[1], "dist": abs(x[0] - price), "atr": round(abs(x[0] - price) / atr, 1) if atr else None}
 
 # ============================== chart slots (one per symbol) ==============================
-CH_BARS = 200; CH_MAX = 60_000
+CH_BARS = 200; CH_MAX = 500_000
 MARK = {"sweep_ref", "sweep_eq", "sweep_swing", "choch", "bos", "div_reg", "div_hid", "div_reg_rsi", "div_hid_rsi", "dtb", "dtb_break", "vol_spike", "vol_climax", "macd_zero_ret", "snr_break", "snr_retest"}
 def dp_for(p): a = abs(p); return 1 if a >= 10000 else 2 if a >= 100 else 3 if a >= 10 else 4 if a >= 1 else 5
 def sig3(v):
@@ -97,10 +106,10 @@ def chart_slot(sym, L, now, nbars=CH_BARS, evcap=60):
     for tf in ("M15", "H1", "H4"): out["tfs"][tf] = chart_tf(F, tf, now, dp, nbars, evcap)
     return out
 
-def build_charts(now, syms):
-    res = {}
+def build_charts(now, syms, out_dir):
+    os.makedirs(out_dir, exist_ok=True); res = {}
     for s in syms:
-        p = os.path.join(DASH, f"chart_{s}.json"); L = M.LAST.get(s)
+        p = os.path.join(out_dir, f"chart_{s}.json"); L = M.LAST.get(s)
         try:
             if not L or "F" not in L: raise RuntimeError("本轮无数据")
             for nb, cap in ((200, 60), (200, 40), (170, 30), (140, 25), (110, 20)):
@@ -163,7 +172,11 @@ def main():
             row[k_] = dict(EMPTY) if row[k_] is None else {**row[k_], "atr": row[k_]["atr"] if row[k_]["atr"] is not None else 0}
         for k_ in ("price", "atr", "pdPct"): row[k_] = 0 if row[k_] is None else row[k_]
         for k_ in ("d1", "h4", "pd", "dataTo", "last"): row[k_] = "" if row[k_] is None else row[k_]
-    snap = {"generated": M.myt(now), "generatedMs": now, "liveSince": M.myt(live_since), "days": days, "errors": errors[:4], "symbols": rows, "perDay": per, "alerts": [], "capped": False}
+    sources = {}
+    for s in syms:
+        L = M.LAST.get(s) or {}
+        sources[s] = {"source": L.get("source") or "", "errors": list(L.get("errors") or [])}
+    snap = {"generated": M.myt(now), "generatedMs": now, "liveSince": M.myt(live_since), "days": days, "errors": errors[:4], "sources": sources, "symbols": rows, "perDay": per, "alerts": [], "capped": False}
     keep = items[:MAX_ITEMS]
     if len(items) > MAX_ITEMS: snap["capped"] = True
     def size(): return len(json.dumps(snap, ensure_ascii=False, separators=(",", ":")).encode())
@@ -174,12 +187,16 @@ def main():
         if js: snap["alerts"].pop(js[-1])      # drop the oldest journal-tier item first
         else: snap["alerts"].pop()
     snap["shown"] = len(snap["alerts"]); snap["total"] = len(items)
+    os.makedirs(os.path.dirname(os.path.abspath(a.out)), exist_ok=True)
     tmp = a.out + ".tmp"; json.dump(snap, open(tmp, "w"), ensure_ascii=False, separators=(",", ":")); os.replace(tmp, a.out)
-    charts = build_charts(now, syms) if not a.no_scan else {}
+    charts = build_charts(now, syms, os.path.dirname(os.path.abspath(a.out))) if not a.no_scan else {}
     slots = {"snapshot": snap}; slots.update(charts)
     sp = os.path.join(DASH, "slots.json"); json.dump(slots, open(sp + ".tmp", "w"), ensure_ascii=False, separators=(",", ":")); os.replace(sp + ".tmp", sp)
     print("slots:", ", ".join(f"{k} {len(json.dumps(v, ensure_ascii=False, separators=(',', ':')).encode()) // 1000}KB" for k, v in slots.items()), "->", sp)
     print(f"{a.out} {size()} bytes, symbols {len(rows)}, alerts shown {snap['shown']}/{snap['total']} (live {sum(1 for x in snap['alerts'] if x['src']=='实时')}, replay {sum(1 for x in snap['alerts'] if x['src']=='回放')}), {time.time() - t0:.0f}s")
+    for row in rows:
+        info = sources.get(row["sym"]) or {}
+        print(f"SOURCE {row['sym']} status={row['status']} price={row['price']} dataTo={row['dataTo']} via {info.get('source','')}", flush=True)
     for e in errors: print("错误：" + e, file=sys.stderr)
     return 1 if errors else 0
 

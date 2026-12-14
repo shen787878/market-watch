@@ -1,7 +1,7 @@
 # market_watch.py — 盘面提醒（仅提醒，非信号，自己判断）
 
 广覆盖的"辅助主观"扫描器：只在盘面出现扫流动性、背离、结构转变、关键位突破等情况时提醒你，**判断和下单都是你自己**。不下单、不读任何交易所 key。
-公开行情 + 现有 tg_send.py 发文字（纯文字）。**开发期间没有发过任何 Telegram 消息；没有建 routine；没有改 smc_alert.py 及其 state/journal。**
+公开行情。**不发送 Telegram**（仓库里没有 `tg_send.py`，扫描器也不会再调用它）。`--no-send` 始终生效：只写 `market_watch_state.json` 和日志。网页由 GitHub Actions 跑这份扫描、把 JSON 放进 Pages 产物，不把每轮数据提交进 git。
 
 ## 品种 / 周期
 XAUUSD（对应 XM GOLD#）、BTCUSDT、ETHUSDT、SOLUSDT、BNBUSDT、XRPUSDT。事件周期 M15 / H1 / H4（全部只用已收盘 K 线）；D1 + H4 只做背景（EMA 排列）。
@@ -35,7 +35,7 @@ XAUUSD（对应 XM GOLD#）、BTCUSDT、ETHUSDT、SOLUSDT、BNBUSDT、XRPUSDT。
 ## 命令
 ```
 cd /workspace/signal-team/smc_assist
-python3 market_watch.py --quiet                 # routine 用：正常发送；没提醒不输出；有推送只输出一行「盘面提醒已推送：…」；错误走 stderr、退出码 1
+python3 market_watch.py --quiet                 # 写状态和日志，不发送；没提醒不输出；错误走 stderr、退出码 1
 python3 market_watch.py --dry-run               # 只打印会发的内容：不发、不写 state、不写日志
 python3 market_watch.py --no-send               # 写 state/日志但不发（测试用）
 python3 market_watch.py --asof "2026-06-18 05:00" --dry-run --symbols XAUUSD   # 按 MYT 时刻回放（数据截到该时刻；默认不联网，加 --asof-topup 联网补数据）
@@ -46,8 +46,8 @@ python3 market_watch.py --build-cache           # 只建/更新本地 K 线缓�
 其它：--symbols XAUUSD,BTCUSDT、--state-file、--journal-file。state：market_watch_state.json；日志：market_watch_journal.jsonl（source=market_watch）。
 
 ## 数据来源 / 限制
-* 加密：Binance USDT-M 合约公开 15m K 线（和 Bitget 价格几乎一致，不用 key）；本地缓存 mw_cache/<SYM>_15m.csv（追加写，从 research/data 的 Binance 历史种子起，2023-01 起）；Binance 失败时用 Bitget 最近 1000 根（成交量口径不同，会在 errors 里记录）。
-* 黄金：Dukascopy XAUUSD BID 1m（复用 smc_data.gold_1m，今天/昨天每次重新下载；开市时落后>20 分钟用 Bitget XAUUSDT 补，补的那几根没有成交量）。**价格与 XM GOLD# 差几个点；量能是 tick 量。**落后>45 分钟直接报错，不会用旧数据发提醒。每次运行约 30 秒（主要是网络），加密 5 个品种合计约 3 秒。
+* 加密：Binance USDT-M 合约公开 15m K 线（不用 key）；本地缓存 mw_cache/<SYM>_15m.csv（追加写）。没有 research 历史种子时，向公开接口补大约 280 天。Binance 失败（例如 HTTP 451）时自动改用 Bitget 公开历史 K 线（成交量口径不同，会在 errors 里记录）。
+* 黄金：最近几天仍是 Dukascopy XAUUSD BID 1m（今天/昨天每次重新下载；开市时落后>20 分钟用 Bitget XAUUSDT 补，补的那几根没有成交量）。**价格与 XM GOLD# 差几个点；Dukascopy 量能是 tick 量。**落后>45 分钟不会拿这份旧的 Dukascopy 发提醒。一年长度的 1 分钟日文件在当前网络上太慢，历史段改用 Bitget XAUUSDT 15m，能重叠时按价差平移到 Dukascopy。
 * 黄金周末/每日 17:00–18:00（纽约）休市：不扫、不提醒（周末 K 线本来就没有，不会产生"跳空"事件；周一开盘跳空不单独报，但 PDH/PDL 等会正常参与）。H4 K 线黄金按 XM 的 17:00 纽约对齐（00/04/…服务器时间），加密按 UTC 00/04/…。
 * **黄金开市时段的数据延迟还没实测**（开发时是周末）。周一 12/14 开盘后请看第一批运行有没有"数据过旧"错误。
 * 所有指标/摆点/级别只用已收盘 K 线；摆点要等后 3 根确认才使用；日/周/亚盘级别按"该 K 线开始时已经收盘"的日取值。test_market_watch_lookahead.py：随机 90 个（品种,时刻）用"截到该时刻的数据"重新算，和全历史回放逐事件比对，1718 个事件 0 个不一致。

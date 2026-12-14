@@ -356,8 +356,13 @@ def load_gold(start="2021-01-01"):
     for d in [os.path.join(ST, "research", "data", "dukascopy_xau", "days"), os.path.join(HERE, "cache", "xau_days")]:
         for f in glob.glob(os.path.join(d, "*.csv.gz")): fs[os.path.basename(f)] = f
     keys = sorted(k for k in fs if k[:8] >= start.replace("-", ""))
-    dfs = [pd.read_csv(fs[k]) for k in keys]
-    df = pd.concat([x for x in dfs if len(x)]).drop_duplicates("ts").sort_values("ts").reset_index(drop=True)
+    dfs = []
+    for k in keys:
+        try: x = pd.read_csv(fs[k])
+        except Exception: continue
+        if len(x): dfs.append(x)
+    if not dfs: raise RuntimeError("没有黄金 1 分钟数据")
+    df = pd.concat(dfs).drop_duplicates("ts").sort_values("ts").reset_index(drop=True)
     return df
 
 def load_crypto(sym):

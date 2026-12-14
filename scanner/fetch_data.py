@@ -12,10 +12,10 @@ def xau_day(d):
     p = os.path.join(OUT, "xau_days", f"{d:%Y%m%d}.csv.gz")
     if os.path.exists(p): return "c"
     url = f"https://datafeed.dukascopy.com/datafeed/XAUUSD/{d.year}/{d.month-1:02d}/{d.day:02d}/BID_candles_min_1.bi5"
-    for i in range(6):
+    for i in range(3):
         try:
-            r = requests.get(url, headers=UA, timeout=30)
-            if r.status_code == 429: time.sleep(3 + 3*i); continue
+            r = requests.get(url, headers=UA, timeout=20)
+            if r.status_code == 429: time.sleep(2 + 2*i); continue
             if r.status_code == 404 or len(r.content) == 0: return "e"
             b = lzma.decompress(r.content, format=lzma.FORMAT_ALONE)
             rows = [struct.unpack(">iiiiif", b[k:k+24]) for k in range(0, len(b), 24)]
@@ -25,9 +25,9 @@ def xau_day(d):
             for c in ["open","high","low","close"]: df[c] = df[c] / 1000.0
             df = df[df.volume > 0][COLS]
             if len(df) == 0: return "e"
-            df.to_csv(p, index=False); time.sleep(0.3); return "ok"
+            df.to_csv(p, index=False, compression="gzip"); return "ok"
         except Exception:
-            time.sleep(2 + i)
+            time.sleep(1 + i)
     return "fail"
 
 def crypto(sym):

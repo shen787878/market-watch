@@ -1,0 +1,152 @@
+name: 刷新盘面并发布
+
+on:
+  schedule:
+    # UTC. GitHub 可能推迟几分钟到几十分钟，但不会比 15 分钟更密。
+    - cron: "2,17,32,47 * * * *"
+  workflow_dispatch:
+
+permissions:
+  contents: read
+  pages: write
+  id-token: write
+  actions: write
+
+concurrency:
+  group: pages
+  cancel-in-progress: false
+
+jobs:
+  build:
+    runs-on: ubuntu-latest
+    timeout-minutes: 50
+    steps:
+      - name: 取出代码
+        uses: actions/checkout@v4
+
+      - name: 安装 Python
+        uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+
+      - name: 安装依赖
+        run: pip install numpy pandas numba requests
+
+      - name: 恢复扫描状态与 K 线缓存
+        uses: actions/cache/restore@v4
+        with:
+          path: |
+            scanner/mw_cache
+            scanner/cache/xau_days
+            scanner/cache/xau_empty.txt
+            scanner/market_watch_state.json
+            scanner/market_watch_journal.jsonl
+            scanner/dashboard/meta.json
+            scanner/dashboard/replay_seed.json
+            scanner/__pycache__
+          key: mw-v1-${{ github.run_id }}
+          restore-keys: |
+            mw-v1-
+
+      - name: 确认 Bitget 公开行情，并记录 Binance 是否可用
+        run: |
+          python - << 'PY'
+          import requests, sys
+          ua = {"User-Agent": "market-watch"}
+          b = requests.get(
+              "https://api.bitget.com/api/v2/mix/market/candles",
+              params={"symbol": "BTCUSDT", "productType": "USDT-FUTURES", "granularity": "15m", "limit": "2"},
+              headers=ua, timeout=20)
+          print("bitget", b.status_code, b.text[:220])
+          b.raise_for_status()
+          j = b.json()
+          if j.get("code") != "00000" or not j.get("data"):
+              sys.exit("Bitget 没有返回 K 线")
+          n = requests.get(
+              "https://fapi.binance.com/fapi/v1/klines",
+              params={"symbol": "BTCUSDT", "interval": "15m", "limit": 1},
+              headers=ua, timeout=20)
+          print("binance", n.status_code, n.text[:220])
+          g = requests.get(
+              "https://api.bitget.com/api/v2/mix/market/candles",
+              params={"symbol": "XAUUSDT", "productType": "USDT-FUTURES", "granularity": "1m", "limit": "2"},
+              headers=ua, timeout=20)
+          print("bitget_xau", g.status_code, g.text[:180])
+          PY
+
+      - name: 扫描并导出 JSON
+        env:
+          PYTHONUNBUFFERED: "1"
+        run: |
+          mkdir -p site/data scanner/dashboard scanner/mw_cache
+          python scanner/market_watch_dashboard.py --out site/data/market_watch_dashboard.json
+
+      - name: 历史黄金日文件只留最近几天
+        if: success()
+        run: |
+          python - << 'PY'
+          import os, glob, datetime
+          root = "scanner/cache/xau_days"
+          flag = "scanner/mw_cache/gold_hist_ok.txt"
+          csv = "scanner/mw_cache/XAUUSD_15m.csv"
+          if os.path.exists(flag) and os.path.exists(csv) and os.path.getsize(csv) > 1000 and os.path.isdir(root):
+              keep = (datetime.date.today() - datetime.timedelta(days=6)).strftime("%Y%m%d")
+              n = 0
+              for f in glob.glob(root + "/*"):
+                  base = os.path.basename(f)[:8]
+                  if base.isdigit() and base < keep:
+                      os.remove(f); n += 1
+              print(f"pruned {n} old gold day files")
+          else:
+              print("keep gold day files so the next run can resume")
+          PY
+
+      - name: 保存扫描状态与 K 线缓存
+        if: always()
+        continue-on-error: true
+        uses: actions/cache/save@v4
+        with:
+          path: |
+            scanner/mw_cache
+            scanner/cache/xau_days
+            scanner/cache/xau_empty.txt
+            scanner/market_watch_state.json
+            scanner/market_watch_journal.jsonl
+            scanner/dashboard/meta.json
+            scanner/dashboard/replay_seed.json
+            scanner/__pycache__
+          key: mw-v1-${{ github.run_id }}
+
+      - name: 用 REST 尝试打开 GitHub Pages
+        continue-on-error: true
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          echo "POST /repos/${{ github.repository }}/pages build_type=workflow"
+          gh api --method POST "repos/${{ github.repository }}/pages" -f build_type=workflow || true
+
+      - name: 配置 GitHub Pages
+        id: pages
+        uses: actions/configure-pages@v5
+        with:
+          enablement: true
+
+      - name: 上传页面
+        uses: actions/upload-pages-artifact@v3
+        with:
+          path: site
+
+  deploy:
+    needs: build
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    environment:
+      name: github-pages
+      url: ${{ steps.deployment.outputs.page_url }}
+    permissions:
+      pages: write
+      id-token: write
+    steps:
+      - name: 部署
+        id: deployment
+        uses: actions/deploy-pages@v4

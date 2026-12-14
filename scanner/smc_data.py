@@ -54,9 +54,15 @@ def gold_1m(days=150):
     def one(t):
         d, recent = t
         try: return d, recent, (_refresh_day(d) if recent else FD.xau_day(d))
-        except Exception as e: return d, recent, "err"
+        except Exception: return d, recent, "err"
     if todo:
-        with ThreadPoolExecutor(3) as ex: res = list(ex.map(one, todo))
+        print(f"Dukascopy 待获取 {len(todo)} 天", flush=True)
+        done = {"n": 0}
+        def one_p(t):
+            r = one(t); done["n"] += 1
+            if done["n"] % 40 == 0 or done["n"] == len(todo): print(f"Dukascopy {done['n']}/{len(todo)}", flush=True)
+            return r
+        with ThreadPoolExecutor(4) as ex: res = list(ex.map(one_p, todo))
         new_empty = [f"{d:%Y%m%d}" for d, recent, r in res if r == "e" and not recent]
         if new_empty: open(ep, "w").write("\n".join(sorted(empty | set(new_empty))))
         errs = [f"{d:%m-%d}:{r}" for d, recent, r in res if r in ("fail", "err")]
@@ -94,11 +100,17 @@ def _binance(sym, start):
 
 def crypto_15m(sym, days=150):
     p = os.path.join(CACHE, f"live_{sym}_15m.csv.gz"); p0 = os.path.join(CACHE, f"{sym}_15m.csv.gz")
-    c = pd.read_csv(p if os.path.exists(p) else p0); note = {"source": "", "vol_type": "real", "fetch_errors": []}
+    if os.path.exists(p): c = pd.read_csv(p)
+    elif os.path.exists(p0): c = pd.read_csv(p0)
+    else: c = pd.DataFrame(columns=FD.COLS)
+    note = {"source": "", "vol_type": "real", "fetch_errors": []}
     fresh = None
     try:
-        import data as TD
-        fresh = TD.bitget_candles(sym, "15m", 1000); note["source"] = "Bitget 公开 K 线（USDT 永续）"
+        r = requests.get("https://api.bitget.com/api/v2/mix/market/candles", params={"symbol": sym, "productType": "USDT-FUTURES", "granularity": "15m", "limit": 1000}, headers=UA, timeout=15).json()
+        if r.get("code") != "00000": raise RuntimeError(str(r)[:120])
+        fresh = pd.DataFrame([x[:6] for x in r["data"]], columns=FD.COLS).astype(float); fresh["ts"] = fresh.ts.astype("int64")
+        fresh = fresh.sort_values("ts").drop_duplicates("ts"); fresh = fresh[fresh.ts + 900_000 <= now_ms()].reset_index(drop=True)
+        note["source"] = "Bitget 公开 K 线（USDT 永续）"
     except Exception as e:
         note["fetch_errors"].append("bitget:" + str(e)[:80])
         try: fresh = _binance(sym, int(c.ts.iloc[-1]) + 900_000 if len(c) else 0); note["source"] = "Binance 合约公开 K 线（Bitget 失败后的备用）"
