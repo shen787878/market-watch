@@ -179,6 +179,28 @@ def _write_basis(text):
     fd, tmp = tempfile.mkstemp(dir=CACHE, suffix=".tmp"); os.close(fd)
     with open(tmp, "w", encoding="utf-8") as f: f.write(str(text))
     os.replace(tmp, GOLD_BASIS)
+def _cover_gold_gap(m, now, note):
+    """Dukascopy's 1m bridge only sees ~16h of Bitget, so a weekend gap stays stale and the scan refuses to alert.
+    When gold is open and the last 15m is older than 20 minutes, append Bitget 15m after that bar, shifted onto the same price scale."""
+    if m is None or not len(m): return m
+    last_end = int(m.ts.iloc[-1]) + M15
+    if now - last_end <= 20 * 60_000 or not D.gold_open(now - 60_000): return m
+    try: bg = _bitget_closed("XAUUSDT", max(int(m.ts.iloc[-1]) - 3 * DAY, 0), now)
+    except Exception as e:
+        note.setdefault("errors", []).append("bitget_tail:" + str(e)[:80]); return m
+    basis = _basis_vs_bitget(bg, m.tail(500))
+    if basis is None:
+        saved = _read_basis()
+        try: basis = float(saved)
+        except Exception: basis = None
+    if basis is not None: bg = _shift_ohlc(bg, basis)
+    tail = bg[bg.ts > int(m.ts.iloc[-1])]
+    if not len(tail): return m
+    out = pd.concat([m, tail[OHLC]], ignore_index=True).drop_duplicates("ts", keep="last").sort_values("ts").reset_index(drop=True)
+    note["source"] = (note.get("source") or "") + ("；Dukascopy 停在 %s，之后 %d 根用 Bitget XAUUSDT 15m 补上%s" % (myt(last_end), len(tail), ("（价差 %+.2f）" % basis) if basis is not None else "（未能对齐价差）"))
+    note["fallback"] = int(tail.ts.iloc[0])
+    print(f"XAUUSD 用 Bitget 补上 {len(tail)} 根，至 {myt(int(out.ts.iloc[-1]) + M15)}", flush=True)
+    return out
 def load_gold(now, topup=True, build_days=560):
     """Gold 15m. Recent bars: Dukascopy 1m (Bitget 1m bridges a stale feed). Long history: Bitget XAUUSDT 15m, shifted onto Dukascopy when the two overlap.
     Dukascopy day files are too slow and flaky from US runners to rebuild a year of 1m data every cold start."""
@@ -198,7 +220,8 @@ def load_gold(now, topup=True, build_days=560):
         basis = _basis_vs_bitget(bg, rec) if rec is not None and len(rec) else None
         if basis is not None:
             bg = _shift_ohlc(bg, basis); _write_basis(f"{basis:.6f}")
-            fresh_m = pd.concat([bg[bg.ts < int(rec.ts.min())], rec], ignore_index=True)
+            tail = bg[bg.ts > int(rec.ts.max())]
+            fresh_m = pd.concat([bg[bg.ts < int(rec.ts.min())], rec, tail], ignore_index=True)
             note["source"] = n1["source"] + ("；更早的 K 线是 Bitget XAUUSDT 15m，已按价差 %+.2f 平移到 Dukascopy" % basis)
             note["errors"] += list(n1.get("fetch_errors") or []); note["fallback"] = n1.get("fallback_from"); note["vol_type"] = "tick"
             if n1.get("fallback_err"): note["errors"].append("bridge:" + str(n1["fallback_err"])[:80])
@@ -246,6 +269,7 @@ def load_gold(now, topup=True, build_days=560):
             else: m = fresh if len(fresh) else (cache if cache is not None else pd.DataFrame(columns=OHLC))
             m = m.drop_duplicates("ts", keep="last").sort_values("ts").reset_index(drop=True)
     else: m = cache if cache is not None else pd.DataFrame(columns=OHLC)
+    m = _cover_gold_gap(m, now, note)
     m = m[m.ts + M15 <= now].reset_index(drop=True)
     if len(m) == 0: raise RuntimeError("黄金没有可用 K 线")
     note["last_end"] = int(m.ts.iloc[-1]) + M15

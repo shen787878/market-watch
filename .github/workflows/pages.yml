@@ -79,6 +79,7 @@ jobs:
           print("bitget_xau", g.status_code, g.text[:180])
           PY
 
+      # 黄金若只拿到休市前的 Dukascopy，扫描会用 Bitget 15m 把开市后的缺口补上。
       - name: 扫描并导出 JSON
         env:
           PYTHONUNBUFFERED: "1"
