@@ -5,6 +5,11 @@ on:
     # UTC. GitHub 可能推迟几分钟到几十分钟，但不会比 15 分钟更密。
     - cron: "2,17,32,47 * * * *"
   workflow_dispatch:
+  # 工作流文件本身的推送也跑一次，方便第一次发布。日常改页面不会因此重扫。
+  push:
+    branches: [main]
+    paths:
+      - .github/workflows/pages.yml
 
 permissions:
   contents: read
