@@ -5,111 +5,64 @@
   <meta name="viewport" content="width=device-width, initial-scale=1">
   <meta name="color-scheme" content="dark">
   <title>盘面提醒 · 仅提醒，非信号</title>
-  <meta name="description" content="比特币、以太坊、索尔、BNB、瑞波与黄金的盘面提醒。只提醒结构、流动性、均线和背离，不是交易信号。">
+  <meta name="description" content="黄金和五个主流币的盘面提醒。只描述盘面，不是买卖建议。">
   <link rel="icon" href="favicon.svg" type="image/svg+xml">
   <link rel="stylesheet" href="styles.css">
 </head>
 <body>
   <div class="banner" role="note">仅提醒，非信号 — 请自行判断</div>
-  <div class="wrap">
-    <header class="top">
-      <div>
-        <h1>盘面提醒</h1>
-        <p class="sub">黄金与五个 USDT 永续合约 · 扫流动性、结构、失衡、支撑阻力、背离、均线</p>
-      </div>
-      <div class="updated" id="updated" aria-live="polite">正在读取数据…</div>
+  <main class="wrap">
+    <header class="head">
+      <h1>盘面提醒</h1>
+      <p id="updated">正在读取…</p>
+      <p id="stale" class="stale" hidden>数据已超过 45 分钟，先别急着下结论</p>
     </header>
-    <div id="stale" class="stale" hidden></div>
-    <div id="errors" class="errors" hidden></div>
 
-    <section class="panel">
-      <div class="toolbar">
-        <div class="group" id="syms" role="group" aria-label="品种"></div>
-        <div class="group" id="tfs" role="group" aria-label="周期"></div>
-        <div class="group checks" id="emas"></div>
-        <button type="button" id="btn-now" class="ghost">回到最新</button>
-      </div>
-      <div class="chart-box">
-        <div id="legend" class="legend">正在加载 K 线…</div>
-        <div id="chart-main" class="chart-main"></div>
-      </div>
-      <div class="subhead">成交量</div>
-      <div id="chart-vol" class="chart-sub"></div>
-      <div class="subhead">MACD（12, 26, 9）</div>
-      <div id="chart-macd" class="chart-sub macd"></div>
-      <p id="fine" class="fine"></p>
-      <p id="jump-note" class="fine" hidden></p>
+    <section aria-label="六个品种">
+      <div id="cards" class="cards"></div>
     </section>
 
-    <section class="panel">
-      <div class="section-head">
-        <h2>近 7 日提醒次数</h2>
-        <p class="hint">左柱为日志，右柱为推送。点击某一天只看当天。</p>
-      </div>
-      <div id="days" class="days"></div>
-      <div id="day-legend" class="day-legend"></div>
+    <section class="block" aria-labelledby="alert-title">
+      <h2 id="alert-title">最新提醒</h2>
+      <div id="feed" class="feed"></div>
     </section>
 
-    <div class="bottom">
-      <section class="panel">
-        <div class="section-head">
-          <h2>品种背景</h2>
-          <p class="hint">点击一行切换上方图表。区间按 H4 摆动高低。</p>
-        </div>
-        <div class="table-wrap">
-          <table id="ctx">
-            <thead>
-              <tr>
-                <th>品种</th>
-                <th>状态</th>
-                <th>现价</th>
-                <th>ATR(H1)</th>
-                <th>日线</th>
-                <th>4 小时</th>
-                <th>区间</th>
-                <th>上方</th>
-                <th>下方</th>
-                <th>数据至</th>
-                <th>7 日推送</th>
-                <th>7 日日志</th>
-                <th>最近</th>
-              </tr>
-            </thead>
-            <tbody></tbody>
-          </table>
-        </div>
-      </section>
-      <section class="panel">
-        <div class="section-head">
-          <h2>提醒</h2>
-          <p class="hint">点一条提醒，图表会跳到对应 K 线。推送约每天 2.5 条，日志约每天 14 条。</p>
-        </div>
-        <div class="filters">
-          <label>品种
-            <select id="f-sym"><option value="">全部</option></select>
-          </label>
-          <label>级别
-            <select id="f-tier">
-              <option value="">全部</option>
-              <option value="push">推送</option>
-              <option value="journal">日志</option>
-            </select>
-          </label>
-          <label>类型
-            <select id="f-type"><option value="">全部</option></select>
-          </label>
-          <button type="button" id="f-clear" class="ghost">清除筛选</button>
-        </div>
-        <div id="feed" class="feed"></div>
-      </section>
-    </div>
+    <section class="block" id="chart">
+      <div class="chart-head">
+        <h2 id="chart-name">K 线</h2>
+        <p id="chart-px" class="chart-px"></p>
+      </div>
+      <div class="tfs" id="tfs" role="group" aria-label="周期">
+        <button type="button" data-tf="M15">15 分</button>
+        <button type="button" data-tf="H1" aria-pressed="true">1 小时</button>
+        <button type="button" data-tf="H4">4 小时</button>
+      </div>
+      <div id="chart-main" class="chart-main"></div>
+      <div id="extra" class="extra" hidden>
+        <p class="pane-name">成交量</p>
+        <div id="chart-vol" class="chart-sub"></div>
+        <p class="pane-name">MACD</p>
+        <div id="chart-macd" class="chart-sub"></div>
+      </div>
+      <button type="button" id="more-ind" class="more-btn" aria-pressed="false">更多指标</button>
+      <p id="jump-note" class="jump" hidden></p>
+    </section>
 
-    <footer>
-      <p>数据约每 15 分钟由公开行情重新扫描后发布。加密货币优先用 Binance USDT 永续公开 K 线，打不开时改用 Bitget；页面上的未收盘 K 线同样按这个顺序接实时行情。黄金用 Dukascopy 的 XAUUSD 买价 1 分钟线，按纽约 17:00 换日对齐 4 小时图；行情落后超过 20 分钟时用 Bitget XAUUSDT 补齐，超过 45 分钟则不再发提醒。</p>
-      <p>黄金成交量是 tick 量，不是真实成交额。历史回放里这些提醒没有方向优势：之后的跟随大约是 0 倍 ATR，落在提醒方向的大约一半。这里只描述盘面，不下单，也不构成交易信号。</p>
-    </footer>
-  </div>
-  <!-- lightweight-charts 4.2.3 https://github.com/tradingview/lightweight-charts -->
+    <details class="details" id="details">
+      <summary>详细数据</summary>
+      <div class="details-body">
+        <h3>近 7 天提醒次数</h3>
+        <div id="days" class="days"></div>
+        <h3>各品种背景</h3>
+        <div id="ctx" class="ctx"></div>
+        <h3>数据从哪来</h3>
+        <p id="sources"></p>
+        <h3>怎么理解这些提醒</h3>
+        <p>这里只描述盘面上刚发生的事，不是买卖建议。历史回放里，提醒方向对错大约一半，后面几乎没有跟着走出一段行情。黄金图上的成交量是报价次数，不是真实成交额，报价也和交易商的黄金有几个点的差别。</p>
+        <p id="errs" hidden></p>
+      </div>
+    </details>
+  </main>
   <script src="vendor/lightweight-charts.standalone.production.js"></script>
   <script src="app.js"></script>
 </body>
