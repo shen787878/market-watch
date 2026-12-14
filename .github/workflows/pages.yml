@@ -25,6 +25,8 @@ jobs:
   build:
     runs-on: ubuntu-latest
     timeout-minutes: 50
+    outputs:
+      pages_ready: ${{ steps.pages_probe.outputs.ready }}
     steps:
       - name: 取出代码
         uses: actions/checkout@v4
@@ -131,19 +133,36 @@ jobs:
           echo "POST /repos/${{ github.repository }}/pages build_type=workflow"
           gh api --method POST "repos/${{ github.repository }}/pages" -f build_type=workflow || true
 
+      - name: 查看 GitHub Pages 是否已打开
+        id: pages_probe
+        continue-on-error: true
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          if gh api "repos/${{ github.repository }}/pages" --jq .html_url; then
+            echo "ready=true" >> "$GITHUB_OUTPUT"
+          else
+            echo "ready=false" >> "$GITHUB_OUTPUT"
+            echo "GitHub Pages 未启用。actions/configure-pages 的 enablement 和 REST 创建站点都返回 403 Resource not accessible by integration。GITHUB_TOKEN 不能做仓库管理操作。请到 Settings → Pages → Build and deployment → Source，选 GitHub Actions。选好之后，下一次定时任务会发布。"
+            exit 1
+          fi
+
       - name: 配置 GitHub Pages
         id: pages
+        if: steps.pages_probe.outputs.ready == 'true'
         uses: actions/configure-pages@v5
         with:
           enablement: true
 
       - name: 上传页面
+        if: steps.pages.outcome == 'success'
         uses: actions/upload-pages-artifact@v3
         with:
           path: site
 
   deploy:
     needs: build
+    if: needs.build.outputs.pages_ready == 'true'
     runs-on: ubuntu-latest
     timeout-minutes: 15
     environment:
