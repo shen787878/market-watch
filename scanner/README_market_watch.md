@@ -47,7 +47,7 @@ python3 market_watch.py --build-cache           # 只建/更新本地 K 线缓�
 
 ## 数据来源 / 限制
 * 加密：Binance USDT-M 合约公开 15m K 线（不用 key）；本地缓存 mw_cache/<SYM>_15m.csv（追加写）。没有 research 历史种子时，向公开接口补大约 280 天。Binance 失败（例如 HTTP 451）时自动改用 Bitget 公开历史 K 线（成交量口径不同，会在 errors 里记录）。
-* 黄金：最近几天仍是 Dukascopy XAUUSD BID 1m（今天/昨天每次重新下载；开市时落后>20 分钟用 Bitget XAUUSDT 补，补的那几根没有成交量）。**价格与 XM GOLD# 差几个点；Dukascopy 量能是 tick 量。**落后>45 分钟不会拿这份旧的 Dukascopy 发提醒。一年长度的 1 分钟日文件在当前网络上太慢，历史段改用 Bitget XAUUSDT 15m，能重叠时按价差平移到 Dukascopy。
+* 黄金：最近几天仍是 Dukascopy XAUUSD BID 1m（今天/昨天每次重新下载；开市时落后>20 分钟用 Bitget XAUUSDT 补，补的那几根没有成交量）。**价格与 XM GOLD# 差几个点；Dukascopy 量能是 tick 量。**落后>45 分钟不会拿这份旧的 Dukascopy 发提醒。一年长度的 1 分钟日文件在当前网络上太慢，历史段改用 Bitget XAUUSDT 15m，能重叠时按价差平移到 Dukascopy。网页快照里的 `goldBasis` 是 Bitget XAUUSDT 减去这份 Dukascopy/XM 口径（页面从实时价里减掉它）；对不齐时 `goldCaliber` 为 `bitget`，价差按 0。
 * 黄金周末/每日 17:00–18:00（纽约）休市：不扫、不提醒（周末 K 线本来就没有，不会产生"跳空"事件；周一开盘跳空不单独报，但 PDH/PDL 等会正常参与）。H4 K 线黄金按 XM 的 17:00 纽约对齐（00/04/…服务器时间），加密按 UTC 00/04/…。
 * **黄金开市时段的数据延迟还没实测**（开发时是周末）。周一 12/14 开盘后请看第一批运行有没有"数据过旧"错误。
 * 所有指标/摆点/级别只用已收盘 K 线；摆点要等后 3 根确认才使用；日/周/亚盘级别按"该 K 线开始时已经收盘"的日取值。test_market_watch_lookahead.py：随机 90 个（品种,时刻）用"截到该时刻的数据"重新算，和全历史回放逐事件比对，1718 个事件 0 个不一致。

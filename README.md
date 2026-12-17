@@ -18,7 +18,7 @@
 - 近 7 天每天的提醒次数
 - 数据时间用马来西亚时间（UTC+8）。超过 45 分钟会标成可能过旧
 
-加密货币在浏览器里会试着接未收盘的那根 K 线：先 Binance 永续的公开 WebSocket，不行再试 Binance REST，再不行用 Bitget 公开 REST。黄金只用扫描写好的 JSON。
+六个品种在浏览器里共用一条 Bitget 公开 WebSocket（`ticker` 更新六张价格卡，当前品种和周期的 K 线频道更新未收盘的那根）。页面打开或切换品种/周期时，用 Bitget 公开 REST 把静态 JSON 最后一根已收盘 K 线之后的缺口补上。连不上 WebSocket 时改为大约 6 秒轮询 REST。黄金实时价用扫描写进 JSON 的 `goldBasis`（Bitget XAUUSDT 减去 Dukascopy/XM 口径）平移，图上标 `≈XM 口径`；周末和纽约 17:00–18:00 显示休市。提醒、结构、支撑阻力和背景仍来自扫描 JSON。
 
 ## 数据从哪来
 
