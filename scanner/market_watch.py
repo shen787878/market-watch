@@ -179,6 +179,14 @@ def _write_basis(text):
     fd, tmp = tempfile.mkstemp(dir=CACHE, suffix=".tmp"); os.close(fd)
     with open(tmp, "w", encoding="utf-8") as f: f.write(str(text))
     os.replace(tmp, GOLD_BASIS)
+def _remember_gold_basis(note, basis, caliber):
+    """basis is added to raw Bitget so it sits on the chart scale (Dukascopy/XM close minus Bitget). caliber is xm or bitget."""
+    note["gold_caliber"] = caliber
+    note["gold_basis"] = 0.0 if basis is None else float(basis)
+def _saved_basis_num(saved):
+    if saved in ("", "native"): return None
+    try: return float(saved)
+    except Exception: return None
 def _cover_gold_gap(m, now, note):
     """Dukascopy's 1m bridge only sees ~16h of Bitget, so a weekend gap stays stale and the scan refuses to alert.
     When gold is open and the last 15m is older than 20 minutes, append Bitget 15m after that bar, shifted onto the same price scale."""
@@ -193,7 +201,10 @@ def _cover_gold_gap(m, now, note):
         saved = _read_basis()
         try: basis = float(saved)
         except Exception: basis = None
-    if basis is not None: bg = _shift_ohlc(bg, basis)
+    if basis is not None:
+        bg = _shift_ohlc(bg, basis)
+        if not (note.get("gold_caliber") == "bitget" and abs(float(basis)) < 0.05):
+            _remember_gold_basis(note, basis, "xm")
     tail = bg[bg.ts > int(m.ts.iloc[-1])]
     if not len(tail): return m
     out = pd.concat([m, tail[OHLC]], ignore_index=True).drop_duplicates("ts", keep="last").sort_values("ts").reset_index(drop=True)
@@ -205,7 +216,7 @@ def load_gold(now, topup=True, build_days=560):
     """Gold 15m. Recent bars: Dukascopy 1m (Bitget 1m bridges a stale feed). Long history: Bitget XAUUSDT 15m, shifted onto Dukascopy when the two overlap.
     Dukascopy day files are too slow and flaky from US runners to rebuild a year of 1m data every cold start."""
     print("加载 XAUUSD …", flush=True)
-    note = {"source": "Dukascopy XAUUSD BID（公开，非 XM 报价，与 XM GOLD# 约差几个点）", "errors": [], "vol_type": "tick"}
+    note = {"source": "Dukascopy XAUUSD BID（公开，非 XM 报价，与 XM GOLD# 约差几个点）", "errors": [], "vol_type": "tick", "gold_basis": None, "gold_caliber": "unknown"}
     cache = _read_cache(GOLD_CACHE) if os.path.exists(GOLD_CACHE) and os.path.getsize(GOLD_CACHE) > 0 else None
     flag = os.path.join(CACHE, "gold_hist_ok.txt"); fresh_m = None
     if cache is None or (len(cache) < 20000 and not os.path.exists(flag)):
@@ -219,14 +230,14 @@ def load_gold(now, topup=True, build_days=560):
             note["errors"].append("dukascopy:" + str(e)[:80]); print(f"XAUUSD Dukascopy 最近 5 天失败：{e}", flush=True)
         basis = _basis_vs_bitget(bg, rec) if rec is not None and len(rec) else None
         if basis is not None:
-            bg = _shift_ohlc(bg, basis); _write_basis(f"{basis:.6f}")
+            bg = _shift_ohlc(bg, basis); _write_basis(f"{basis:.6f}"); _remember_gold_basis(note, basis, "xm")
             tail = bg[bg.ts > int(rec.ts.max())]
             fresh_m = pd.concat([bg[bg.ts < int(rec.ts.min())], rec, tail], ignore_index=True)
             note["source"] = n1["source"] + ("；更早的 K 线是 Bitget XAUUSDT 15m，已按价差 %+.2f 平移到 Dukascopy" % basis)
             note["errors"] += list(n1.get("fetch_errors") or []); note["fallback"] = n1.get("fallback_from"); note["vol_type"] = "tick"
             if n1.get("fallback_err"): note["errors"].append("bridge:" + str(n1["fallback_err"])[:80])
         else:
-            fresh_m = bg; _write_basis("native"); note["vol_type"] = "real"
+            fresh_m = bg; _write_basis("native"); _remember_gold_basis(note, 0.0, "bitget"); note["vol_type"] = "real"
             note["source"] = "Bitget XAUUSDT 15m（Dukascopy 最近几天没对齐上，公开永续报价，不是 tick 量）"
         fresh_m = fresh_m.drop_duplicates("ts", keep="last").sort_values("ts").reset_index(drop=True)
         cut = int(time.time() * 1000) - 3 * DAY; built = fresh_m[fresh_m.ts + M15 <= cut].reset_index(drop=True)
@@ -245,6 +256,15 @@ def load_gold(now, topup=True, build_days=560):
             if saved == "native":
                 basis = _basis_vs_bitget(cache, rec)
                 if basis is not None: rec = _shift_ohlc(rec, -basis)   # keep the cached Bitget price scale
+                _remember_gold_basis(note, 0.0, "bitget")
+            else:
+                b = _saved_basis_num(saved)
+                if b is None and rec is not None and len(rec):
+                    try:
+                        bg = _bitget("XAUUSDT"); b = _basis_vs_bitget(bg, rec)
+                        if b is not None: _write_basis(f"{b:.6f}")
+                    except Exception as e: note["errors"].append("basis:" + str(e)[:80])
+                if b is not None: _remember_gold_basis(note, b, "xm")
             note["source"] = n1["source"] if saved != "native" else (n1["source"] + "；历史为 Bitget，最近几天已平移到同一报价")
             note["errors"] += list(n1.get("fetch_errors") or []); note["fallback"] = n1.get("fallback_from"); note["vol_type"] = "tick"
             if n1.get("fallback_err"): note["errors"].append("bridge:" + str(n1["fallback_err"])[:80])
@@ -259,8 +279,10 @@ def load_gold(now, topup=True, build_days=560):
             start = int(cache.ts.iloc[-1]) + M15 if cache is not None and len(cache) else int(now - 10 * DAY)
             fresh = _bitget_closed("XAUUSDT", max(start - M15, 0), now)
             if saved not in ("", "native"):
-                try: fresh = _shift_ohlc(fresh, float(saved))
-                except Exception: pass
+                try:
+                    b = float(saved); fresh = _shift_ohlc(fresh, b); _remember_gold_basis(note, b, "xm")
+                except Exception: _remember_gold_basis(note, 0.0, "bitget")
+            elif saved == "native": _remember_gold_basis(note, 0.0, "bitget")
             note["source"] = "Bitget XAUUSDT 15m（Dukascopy 失败后的备用）"; note["vol_type"] = "tick" if saved not in ("", "native") else "real"
             if cache is not None and len(cache) and len(fresh):
                 fresh = fresh[fresh.ts > int(cache.ts.iloc[-1])]
@@ -268,7 +290,13 @@ def load_gold(now, topup=True, build_days=560):
                 else: m = cache
             else: m = fresh if len(fresh) else (cache if cache is not None else pd.DataFrame(columns=OHLC))
             m = m.drop_duplicates("ts", keep="last").sort_values("ts").reset_index(drop=True)
-    else: m = cache if cache is not None else pd.DataFrame(columns=OHLC)
+    else:
+        m = cache if cache is not None else pd.DataFrame(columns=OHLC)
+        saved = _read_basis()
+        if saved == "native": _remember_gold_basis(note, 0.0, "bitget")
+        else:
+            b = _saved_basis_num(saved)
+            if b is not None: _remember_gold_basis(note, b, "xm")
     m = _cover_gold_gap(m, now, note)
     m = m[m.ts + M15 <= now].reset_index(drop=True)
     if len(m) == 0: raise RuntimeError("黄金没有可用 K 线")
@@ -709,6 +737,12 @@ def trim_journal(p, now, days=30):
     fd, tmp = tempfile.mkstemp(dir=os.path.dirname(os.path.abspath(p)) or ".", suffix=".tmp")
     with os.fdopen(fd, "w", encoding="utf-8") as f: f.writelines(kept)
     os.replace(tmp, p); return len(kept)
+def _pack_last(ctx, note, closed, F):
+    pack = {"ctx": ctx, "last_end": note["last_end"], "closed": closed, "source": note.get("source") or "", "errors": note.get("errors") or [], "F": F}
+    if note.get("gold_caliber"):
+        pack["gold_basis"] = note.get("gold_basis")
+        pack["gold_caliber"] = note.get("gold_caliber")
+    return pack
 def jrec(cl, ctx, sent, note):
     return {"id": f"mw-{pd.to_datetime(cl['te'], unit='ms', utc=True).tz_convert(D.MYT):%Y%m%d-%H%M}-{cl['sym']}-{'L' if cl['dir'] > 0 else 'S'}", "source": "market_watch", "created_ms": cl["te"], "created_myt": myt(cl["te"]), "logged_at": D.now_ms(),
             "symbol": cl["sym"], "dir": cl["dir"], "tier": cl["tier"], "score": cl["score"], "ncat": cl["ncat"], "cats": cl["cats"], "price": ctx["price"], "atr_h1": ctx["atr_h1"], "d1": ctx["d1"], "h4": ctx["h4"],
@@ -720,7 +754,7 @@ def scan_symbol(sym, now, state, a, out):
         out("XAUUSD：黄金休市，跳过")
         if WANT_CTX:
             base, note = load_base(sym, now, topup=(not a.asof) or (a.asof_topup)); F = make_frames(base, sym); F["note"] = note
-            LAST[sym] = {"ctx": context(F, now), "last_end": note["last_end"], "closed": True, "source": note["source"], "errors": note["errors"], "F": F}
+            LAST[sym] = _pack_last(context(F, now), note, True, F)
         return [], None
     base, note = load_base(sym, now, topup=(not a.asof) or (a.asof_topup))
     if len(base) < 6000: raise RuntimeError("数据不足（%d 根 M15）" % len(base))
@@ -759,7 +793,7 @@ def main():
                     if e["te"] > now - 3 * H1: print("  EV", myt(e["te"]), e["tf"], e["type"], e["dir"], e["w"], e["text"])
             pushes = sorted([c for c in cls if c["tier"] == "push"], key=lambda c: -c["score"]); jours = [c for c in cls if c["tier"] == "journal"]
             ctx = context(F, now); ok = True
-            if WANT_CTX: LAST[sym] = {"ctx": ctx, "last_end": F["note"]["last_end"], "closed": False, "source": F["note"]["source"], "errors": F["note"]["errors"], "F": F}
+            if WANT_CTX: LAST[sym] = _pack_last(ctx, F["note"], False, F)
             npush_dry += len(pushes[:2])
             if pushes:
                 msg = fmt_message(sym, pushes[:2], ctx, now, test=a.test_message)

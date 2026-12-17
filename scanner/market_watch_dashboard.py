@@ -45,6 +45,17 @@ def build_seed(days=10):
     json.dump({"built_ms": int(time.time() * 1000), "end_ms": int(end), "items": out}, open(SEED, "w"), ensure_ascii=False)
     return len(out)
 
+def export_gold_basis(last):
+    """Spread subtracted from Bitget XAUUSDT so live quotes sit on the Dukascopy/XM scale.
+    Scanner stores Dukascopy minus Bitget (added to Bitget). This returns the opposite sign: Bitget minus XM.
+    caliber xm = history was shifted onto Dukascopy; bitget = native Bitget scale; unknown = not computed."""
+    if not last: return 0, "unknown"
+    cal = last.get("gold_caliber") or "unknown"
+    if cal == "bitget": return 0, "bitget"
+    b = last.get("gold_basis")
+    if b is None: return 0, cal
+    return round(-float(b), 4), cal
+
 def nearest(x, price, atr):
     if not x: return None
     return {"price": x[0], "label": x[1], "dist": abs(x[0] - price), "atr": round(abs(x[0] - price) / atr, 1) if atr else None}
@@ -172,11 +183,16 @@ def main():
             row[k_] = dict(EMPTY) if row[k_] is None else {**row[k_], "atr": row[k_]["atr"] if row[k_]["atr"] is not None else 0}
         for k_ in ("price", "atr", "pdPct"): row[k_] = 0 if row[k_] is None else row[k_]
         for k_ in ("d1", "h4", "pd", "dataTo", "last"): row[k_] = "" if row[k_] is None else row[k_]
+    gb, gcal = export_gold_basis(M.LAST.get("XAUUSD"))
+    for row in rows:
+        if row["sym"] == "XAUUSD":
+            row["goldBasis"] = gb
+            row["goldCaliber"] = gcal
     sources = {}
     for s in syms:
         L = M.LAST.get(s) or {}
         sources[s] = {"source": L.get("source") or "", "errors": list(L.get("errors") or [])}
-    snap = {"generated": M.myt(now), "generatedMs": now, "liveSince": M.myt(live_since), "days": days, "errors": errors[:4], "sources": sources, "symbols": rows, "perDay": per, "alerts": [], "capped": False}
+    snap = {"generated": M.myt(now), "generatedMs": now, "liveSince": M.myt(live_since), "days": days, "errors": errors[:4], "goldBasis": gb, "goldCaliber": gcal, "sources": sources, "symbols": rows, "perDay": per, "alerts": [], "capped": False}
     keep = items[:MAX_ITEMS]
     if len(items) > MAX_ITEMS: snap["capped"] = True
     def size(): return len(json.dumps(snap, ensure_ascii=False, separators=(",", ":")).encode())

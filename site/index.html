@@ -13,7 +13,10 @@
   <div class="banner" role="note">仅提醒，非信号 — 请自行判断</div>
   <main class="wrap">
     <header class="head">
-      <h1>盘面提醒</h1>
+      <div class="head-row">
+        <h1>盘面提醒</h1>
+        <p id="live-status" class="live-status" role="status">○ 连接中</p>
+      </div>
       <p id="updated">正在读取…</p>
       <p id="stale" class="stale" hidden>数据已超过 45 分钟，先别急着下结论</p>
     </header>
@@ -31,6 +34,7 @@
       <div class="chart-head">
         <h2 id="chart-name">K 线</h2>
         <p id="chart-px" class="chart-px"></p>
+        <p id="gold-note" class="gold-note" hidden></p>
       </div>
       <div class="tfs" id="tfs" role="group" aria-label="周期">
         <button type="button" data-tf="M15">15 分</button>

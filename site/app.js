@@ -1,4 +1,5 @@
-/* 盘面提醒。文案从扫描 JSON 里改写成白话，不改检测结果。K 线库：lightweight-charts 4.2.3。 */
+/* 盘面提醒。文案从扫描 JSON 里改写成白话，不改检测结果。K 线库：lightweight-charts 4.2.3。
+   实时行情只走 Bitget 公开 WS/REST（六个品种同一条连接）。黄金按扫描给出的价差平移到 Dukascopy/XM 口径。 */
 (function () {
   const ORDER = [
     ["XAUUSD", "黄金"],
@@ -10,8 +11,10 @@
   ];
   const NAME = Object.fromEntries(ORDER);
   const TF_MS = { M15: 15 * 60 * 1000, H1: 60 * 60 * 1000, H4: 4 * 60 * 60 * 1000 };
-  const BINANCE_IV = { M15: "15m", H1: "1h", H4: "4h" };
   const BITGET_IV = { M15: "15m", H1: "1H", H4: "4H" };
+  const BITGET_CH = { M15: "candle15m", H1: "candle1H", H4: "candle4H" };
+  const INST = { XAUUSD: "XAUUSDT", BTCUSDT: "BTCUSDT", ETHUSDT: "ETHUSDT", SOLUSDT: "SOLUSDT", BNBUSDT: "BNBUSDT", XRPUSDT: "XRPUSDT" };
+  const SYM_OF = { XAUUSDT: "XAUUSD", BTCUSDT: "BTCUSDT", ETHUSDT: "ETHUSDT", SOLUSDT: "SOLUSDT", BNBUSDT: "BNBUSDT", XRPUSDT: "XRPUSDT" };
   const EMA_COLOR = { 20: "#f5d76e", 60: "#7eb6ff", 120: "#c39bd3", 200: "#e67e22" };
   const STALE_MS = 45 * 60 * 1000;
 
@@ -30,22 +33,41 @@
     levels: [],
     follow: true,
     openAlert: null,
-    gen: 0,
+    staticLast: 0,
+    livePx: {},
   };
-  const live = { ws: null, timer: 0 };
+  const live = {
+    ws: null, mode: "off", attempt: 0, ping: 0, poll: 0, reconnect: 0, watchdog: 0, openTimer: 0,
+    lastMsg: 0, candleArg: null, req: 0, m15: new Map(), basis: 0, basisKnown: false, caliber: "unknown",
+    basisReady: Promise.resolve(), spot: null, spotTimer: 0, goldOpen: null, pollFails: 0,
+  };
   const charts = {};
   let overlay = null;
   let syncing = false;
 
   const $ = (id) => document.getElementById(id);
 
-  function nicePx(n) {
+  function decimalsFor(n) {
+    const a = Math.abs(Number(n));
+    if (a >= 10000) return 1;
+    if (a >= 100) return 2;
+    if (a >= 10) return 3;
+    if (a >= 1) return 4;
+    return 5;
+  }
+  function nicePx(n, dp) {
     const x = Number(n);
     if (!Number.isFinite(x) || x === 0) return "";
-    const a = Math.abs(x);
-    if (a >= 100) return String(Math.round(x));
-    if (a >= 1) return x.toFixed(2).replace(/0+$/, "").replace(/\.$/, "");
-    return x.toFixed(4).replace(/0+$/, "").replace(/\.$/, "");
+    const digits = dp == null ? decimalsFor(x) : dp;
+    const s = x.toFixed(digits);
+    if (digits <= 1) return s.replace(/\.0$/, "");
+    if (digits <= 2) return s;
+    return s.replace(/0+$/, "").replace(/\.$/, "");
+  }
+  function pxOf(sym, n) {
+    const raw = state.charts[sym];
+    const dp = raw && Number.isFinite(+raw.dp) ? +raw.dp : undefined;
+    return nicePx(n, dp);
   }
   function partsMYT(ms) {
     const list = new Intl.DateTimeFormat("en-GB", {
@@ -389,7 +411,7 @@
     const pad = Math.max((hi - lo) * 0.6, Math.abs(bars[bars.length - 1].close) * 0.003);
     return levels.filter((lv) => lv.p >= lo - pad && lv.p <= hi + pad).slice(0, 6).map((lv) => {
       const support = lv.p < bars[bars.length - 1].close;
-      return { p: lv.p, label: (support ? "支撑 " : "压力 ") + nicePx(lv.p), color: support ? "#7dcea0" : "#f5b7b1" };
+      return { p: lv.p, label: (support ? "支撑 " : "压力 ") + pxOf(state.sym, lv.p), color: support ? "#7dcea0" : "#f5b7b1" };
     });
   }
   function priceScaleRange() {
@@ -479,7 +501,13 @@
   function showPx() {
     const b = state.bars[state.bars.length - 1];
     $("chart-name").textContent = NAME[state.sym] || state.sym;
-    $("chart-px").textContent = b ? nicePx(b.close) : "";
+    $("chart-px").textContent = b ? pxOf(state.sym, b.close) : "";
+    const note = $("gold-note");
+    if (note) {
+      if (state.sym === "XAUUSD") { note.hidden = false; note.textContent = goldCaption(true); }
+      else note.hidden = true;
+    }
+    if (state.sym) paintCardPx(state.sym);
   }
   function showSymbol(opts) {
     opts = opts || {};
@@ -489,7 +517,15 @@
     document.querySelectorAll("#tfs button").forEach((b) => b.setAttribute("aria-pressed", b.dataset.tf === state.tf ? "true" : "false"));
     $("chart-name").textContent = NAME[state.sym] || state.sym;
     if (!pack) {
+      state.bars = [];
+      state.staticLast = 0;
       $("chart-px").textContent = "这张图暂时没有数据";
+      const note = $("gold-note");
+      if (note) {
+        note.hidden = state.sym !== "XAUUSD";
+        if (state.sym === "XAUUSD") note.textContent = goldCaption(true);
+      }
+      watchChart();
       return;
     }
     const dp = raw.dp || 2;
@@ -501,9 +537,11 @@
     state.markers = idx.markers;
     state.zones = idx.zones;
     state.levels = nearbyLevels(raw.levels, state.bars);
+    state.staticLast = state.bars.length ? state.bars[state.bars.length - 1].time : 0;
+    live.m15 = new Map();
     paint("reset");
     if (opts.jump) scrollToAlert(opts.jump);
-    startLive();
+    watchChart();
   }
   function findBar(bars, endMs) {
     const endSec = endMs / 1000;
@@ -555,90 +593,483 @@
     $("chart").scrollIntoView({ behavior: "smooth", block: "start" });
   }
 
-  function stopLive() {
-    const ws = live.ws;
-    live.ws = null;
-    if (live.timer) { clearInterval(live.timer); live.timer = 0; }
-    state.gen += 1;
-    if (ws) { try { ws.onclose = null; ws.close(); } catch (e) {} }
+  function nyParts(ms) {
+    const list = new Intl.DateTimeFormat("en-US", {
+      timeZone: "America/New_York",
+      year: "numeric", month: "2-digit", day: "2-digit",
+      hour: "2-digit", minute: "2-digit", second: "2-digit", weekday: "short", hourCycle: "h23",
+    }).formatToParts(new Date(ms));
+    const g = (t) => (list.find((p) => p.type === t) || {}).value || "";
+    let hour = g("hour");
+    if (hour === "24") hour = "00";
+    return { year: g("year"), month: g("month"), day: g("day"), hour, minute: g("minute"), second: g("second"), weekday: g("weekday") };
   }
-  function applyLiveBars(incoming) {
-    if (!state.bars.length || !incoming) return false;
-    const first = state.bars[0].time;
-    const map = new Map(state.bars.map((b) => [b.time, b]));
-    let added = 0;
-    for (const b of incoming) {
-      if (!b || b.time < first) continue;
-      if (!map.has(b.time)) added += 1;
-      map.set(b.time, { time: b.time, open: +b.open, high: +b.high, low: +b.low, close: +b.close, volume: +b.volume || 0 });
-    }
-    const merged = [...map.values()].sort((a, b) => a.time - b.time);
-    const prev = state.bars;
-    if (merged.length === prev.length && merged[merged.length - 1].close === prev[prev.length - 1].close && merged[merged.length - 1].high === prev[prev.length - 1].high) return true;
-    state.bars = merged;
-    paint(added === 0 && merged.length === prev.length ? "update" : "append");
-    return true;
+  function nyOffsetMs(ms) {
+    const p = nyParts(ms);
+    return Date.UTC(+p.year, +p.month - 1, +p.day, +p.hour, +p.minute, +p.second) - ms;
   }
-  function tryWs(sym, tf, gen) {
-    return new Promise((resolve) => {
-      let settled = false;
-      let ws;
-      const finish = (ok) => { if (settled) return; settled = true; if (!ok && ws) { try { ws.close(); } catch (e) {} } resolve(ok); };
-      try { ws = new WebSocket(`wss://fstream.binance.com/ws/${sym.toLowerCase()}@kline_${BINANCE_IV[tf]}`); }
-      catch (e) { finish(false); return; }
-      const timer = setTimeout(() => finish(false), 4000);
-      ws.onmessage = (ev) => {
-        if (gen !== state.gen) { try { ws.close(); } catch (e) {} return; }
-        let msg; try { msg = JSON.parse(ev.data); } catch (e) { return; }
-        const k = msg && msg.k;
-        if (!k) return;
-        applyLiveBars([{ time: Math.floor(k.t / 1000), open: +k.o, high: +k.h, low: +k.l, close: +k.c, volume: +k.v }]);
-        if (!settled) { clearTimeout(timer); live.ws = ws; finish(true); }
-      };
-      ws.onerror = () => finish(false);
-      ws.onclose = () => { if (!settled) finish(false); };
-    });
+  function goldH4OpenMs(ms) {
+    const off = nyOffsetMs(ms);
+    const H4 = 4 * 3600 * 1000;
+    const shift = 7 * 3600 * 1000;
+    const key = Math.floor((ms + off + shift) / H4);
+    return key * H4 - shift - off;
   }
-  async function tryRest(which, sym, tf, gen) {
-    const ctrl = new AbortController();
-    const timer = setTimeout(() => ctrl.abort(), 8000);
-    try {
-      let bars = [];
-      if (which === "binance") {
-        const r = await fetch(`https://fapi.binance.com/fapi/v1/klines?symbol=${sym}&interval=${BINANCE_IV[tf]}&limit=5`, { cache: "no-store", signal: ctrl.signal });
-        if (!r.ok) return false;
-        const data = await r.json();
-        if (!Array.isArray(data)) return false;
-        bars = data.map((k) => ({ time: Math.floor(k[0] / 1000), open: +k[1], high: +k[2], low: +k[3], close: +k[4], volume: +k[5] }));
-      } else {
-        const r = await fetch(`https://api.bitget.com/api/v2/mix/market/candles?symbol=${sym}&productType=USDT-FUTURES&granularity=${BITGET_IV[tf]}&limit=5`, { cache: "no-store", signal: ctrl.signal });
-        if (!r.ok) return false;
-        const j = await r.json();
-        if (!j || j.code !== "00000" || !Array.isArray(j.data)) return false;
-        bars = j.data.map((k) => ({ time: Math.floor(+k[0] / 1000), open: +k[1], high: +k[2], low: +k[3], close: +k[4], volume: +k[5] }));
-      }
-      if (gen !== state.gen) return false;
-      return applyLiveBars(bars);
-    } catch (e) {
-      return false;
-    } finally { clearTimeout(timer); }
+  function goldMarketOpen(ms) {
+    const p = nyParts(ms);
+    const wd = { Mon: 0, Tue: 1, Wed: 2, Thu: 3, Fri: 4, Sat: 5, Sun: 6 }[p.weekday];
+    const h = +p.hour;
+    if (wd == null) return true;
+    if (wd === 5 || (wd === 4 && h >= 17) || (wd === 6 && h < 17)) return false;
+    return h !== 17;
   }
-  async function startLive() {
-    stopLive();
-    const gen = state.gen;
-    const sym = state.sym;
-    const tf = state.tf;
-    if (sym === "XAUUSD") return;
-    if (await tryWs(sym, tf, gen)) return;
-    if (gen !== state.gen) return;
-    if (await tryRest("binance", sym, tf, gen)) {
-      live.timer = setInterval(() => { if (gen === state.gen) tryRest("binance", sym, tf, gen); }, 8000);
+  function goldClosedNow() { return !goldMarketOpen(Date.now()); }
+  function caliberText() {
+    if (live.caliber === "bitget") return "Bitget 口径";
+    if (!live.basisKnown) return "≈XM 口径";
+    const sub = live.basis;
+    const abs = Math.abs(sub).toFixed(2);
+    if (sub > 0.004) return "≈XM 口径 -" + abs;
+    if (sub < -0.004) return "≈XM 口径 +" + abs;
+    return "≈XM 口径 ±0.00";
+  }
+  function goldCaption(withSpot) {
+    const bits = [];
+    if (goldClosedNow()) bits.push("休市");
+    bits.push(caliberText());
+    if (withSpot && Number.isFinite(live.spot)) bits.push("现货 " + nicePx(live.spot, 2));
+    return bits.join(" · ");
+  }
+  function goldPx(raw) {
+    if (!live.basisKnown || live.caliber === "bitget" || !live.basis) return raw;
+    return raw - live.basis;
+  }
+  function shiftGold(bars) {
+    if (!live.basisKnown || live.caliber === "bitget" || !live.basis) return bars;
+    const b = live.basis;
+    return bars.map((x) => ({ time: x.time, open: x.open - b, high: x.high - b, low: x.low - b, close: x.close - b, volume: x.volume || 0 }));
+  }
+  function readBasis(snap) {
+    const row = ((snap && snap.symbols) || []).find((s) => s.sym === "XAUUSD") || {};
+    const cal = row.goldCaliber || snap.goldCaliber || "";
+    const raw = row.goldBasis != null ? row.goldBasis : snap.goldBasis;
+    if (cal === "bitget") {
+      live.basis = 0; live.basisKnown = true; live.caliber = "bitget";
+      live.basisReady = Promise.resolve();
       return;
     }
-    if (gen !== state.gen) return;
-    if (await tryRest("bitget", sym, tf, gen)) {
-      live.timer = setInterval(() => { if (gen === state.gen) tryRest("bitget", sym, tf, gen); }, 8000);
+    if (cal === "xm" && Number.isFinite(+raw)) {
+      live.basis = +raw; live.basisKnown = true; live.caliber = "xm";
+      live.basisReady = Promise.resolve();
+      return;
     }
+    if (live.basisKnown) return;
+    live.basisKnown = false;
+    live.caliber = "unknown";
+    live.basisReady = inferBasis();
+  }
+  async function inferBasis() {
+    const raw = state.charts.XAUUSD;
+    const pack = raw && raw.tfs && raw.tfs.M15;
+    if (!pack || !pack.t || !pack.t.length) return;
+    const bars = parseCandles(await getJSON(candlesURL("XAUUSDT", "15m", 300), 8000));
+    if (!bars.length) return;
+    const idx = new Map();
+    for (let i = 0; i < pack.t.length; i++) idx.set(pack.t[i] * 60, pack.c[i]);
+    const diffs = [];
+    for (const b of bars) {
+      const c = idx.get(b.time);
+      if (c == null) continue;
+      diffs.push(b.close - c);
+    }
+    const sample = diffs.slice(-40);
+    if (sample.length < 5) return;
+    sample.sort((a, b) => a - b);
+    live.basis = sample[sample.length >> 1];
+    live.basisKnown = true;
+    live.caliber = "xm";
+    paintGoldBits();
+  }
+  function paintFrom(index, prevLastTime) {
+    if (!state.bars.length || !state.seed) return;
+    const ind = compute(state.bars, state.seed);
+    state.ind = ind;
+    const last = state.bars.length - 1;
+    const onlyTail = index >= 0 && state.bars[index] && state.bars[index].time >= prevLastTime;
+    const drawPoint = (i) => {
+      const b = state.bars[i];
+      charts.candle.update(b);
+      charts.volS.update(ind.vol[i]);
+      for (const n of [20, 60, 120, 200]) charts.emas[n].update(ind["e" + n][i]);
+      charts.difS.update(ind.dif[i]);
+      charts.deaS.update(ind.dea[i]);
+      charts.histS.update(ind.hist[i]);
+    };
+    try {
+      if (onlyTail && index > last - 40) {
+        for (let i = index; i <= last; i++) drawPoint(i);
+        if (state.follow && state.bars[last].time > prevLastTime) charts.main.timeScale().scrollToRealTime();
+      } else {
+        const range = state.follow ? null : charts.main.timeScale().getVisibleLogicalRange();
+        charts.candle.setData(state.bars);
+        charts.volS.setData(ind.vol);
+        for (const n of [20, 60, 120, 200]) charts.emas[n].setData(ind["e" + n]);
+        charts.difS.setData(ind.dif);
+        charts.deaS.setData(ind.dea);
+        charts.histS.setData(ind.hist);
+        charts.candle.setMarkers(state.more ? state.markers : []);
+        if (state.follow) charts.main.timeScale().scrollToRealTime();
+        else if (range) charts.main.timeScale().setVisibleLogicalRange(range);
+      }
+    } catch (e) {
+      paint("reset");
+      return;
+    }
+    showPx();
+  }
+  function applyLiveBars(incoming) {
+    if (!state.bars.length || !incoming || !incoming.length) return false;
+    const floor = state.staticLast || 0;
+    const prev = state.bars;
+    const map = new Map(prev.map((b) => [b.time, b]));
+    let minTime = Infinity;
+    for (const b of incoming) {
+      if (!b || !(b.time > floor)) continue;
+      const bar = { time: Math.floor(b.time), open: +b.open, high: +b.high, low: +b.low, close: +b.close, volume: +b.volume || 0 };
+      if (![bar.open, bar.high, bar.low, bar.close].every(Number.isFinite)) continue;
+      const old = map.get(bar.time);
+      if (old && old.open === bar.open && old.high === bar.high && old.low === bar.low && old.close === bar.close && old.volume === bar.volume) continue;
+      map.set(bar.time, bar);
+      if (bar.time < minTime) minTime = bar.time;
+    }
+    if (!Number.isFinite(minTime)) return true;
+    const merged = [...map.values()].sort((a, b) => a.time - b.time);
+    state.bars = merged;
+    paintFrom(merged.findIndex((b) => b.time >= minTime), prev[prev.length - 1].time);
+    return true;
+  }
+  function barOpenSec(sym, tf, ms) {
+    const openMs = sym === "XAUUSD" && tf === "H4" ? goldH4OpenMs(ms) : Math.floor(ms / TF_MS[tf]) * TF_MS[tf];
+    return Math.floor(openMs / 1000);
+  }
+  function applyTickToForming(px, ts) {
+    if (!state.bars.length) return;
+    if (state.sym === "XAUUSD" && (goldClosedNow() || !live.basisKnown)) return;
+    const t = barOpenSec(state.sym, state.tf, ts);
+    if (!(t > state.staticLast)) return;
+    const last = state.bars[state.bars.length - 1];
+    if (t === last.time) {
+      applyLiveBars([{ time: t, open: last.open, high: Math.max(last.high, px), low: Math.min(last.low, px), close: px, volume: last.volume }]);
+    } else if (t > last.time) {
+      applyLiveBars([{ time: t, open: px, high: px, low: px, close: px, volume: 0 }]);
+    }
+  }
+  function applyTicker(sym, raw, ts) {
+    if (!Number.isFinite(raw)) return;
+    if (sym === "XAUUSD") {
+      if (goldClosedNow() || !live.basisKnown) return;
+      raw = goldPx(raw);
+    }
+    state.livePx[sym] = raw;
+    if (sym === state.sym && state.bars.length) applyTickToForming(raw, ts || Date.now());
+    else paintCardPx(sym);
+  }
+  function displayPrice(sym) {
+    if (sym === state.sym && state.bars.length) return state.bars[state.bars.length - 1].close;
+    if (sym === "XAUUSD" && goldClosedNow()) {
+      const raw = state.charts.XAUUSD;
+      const pack = raw && raw.tfs && (raw.tfs.M15 || raw.tfs.H1 || raw.tfs.H4);
+      if (pack && pack.c && pack.c.length) return pack.c[pack.c.length - 1];
+    }
+    if (state.livePx[sym] != null) return state.livePx[sym];
+    const row = ((state.snap && state.snap.symbols) || []).find((s) => s.sym === sym) || {};
+    return row.price;
+  }
+  function paintCardPx(sym) {
+    const btn = document.querySelector('#cards .card[data-sym="' + sym + '"]');
+    if (!btn) return;
+    const px = pxOf(sym, displayPrice(sym));
+    const el = btn.querySelector(".price");
+    if (el && px && el.textContent !== px) el.textContent = px;
+  }
+  function paintGoldBits() {
+    const note = $("gold-note");
+    if (note) {
+      if (state.sym === "XAUUSD") { note.hidden = false; note.textContent = goldCaption(true); }
+      else note.hidden = true;
+    }
+    const btn = document.querySelector('#cards .card[data-sym="XAUUSD"]');
+    if (!btn) return;
+    const cal = btn.querySelector(".caliber");
+    if (cal) cal.textContent = caliberText();
+    const count = btn.querySelector(".count");
+    if (count) count.textContent = "今日 " + todayCount("XAUUSD") + " 条" + (goldClosedNow() ? " · 休市" : "");
+    paintCardPx("XAUUSD");
+  }
+  function syncGoldSession() {
+    const open = goldMarketOpen(Date.now());
+    paintGoldBits();
+    if (live.goldOpen === null) { live.goldOpen = open; return; }
+    if (open === live.goldOpen) return;
+    live.goldOpen = open;
+    if (state.sym === "XAUUSD") watchChart();
+    else if (open) refreshTickers();
+  }
+  async function getJSON(url, ms) {
+    const ctrl = new AbortController();
+    const timer = setTimeout(() => ctrl.abort(), ms || 8000);
+    try {
+      const r = await fetch(url, { cache: "no-store", signal: ctrl.signal });
+      if (!r.ok) return null;
+      return await r.json();
+    } catch (e) {
+      return null;
+    } finally { clearTimeout(timer); }
+  }
+  function candlesURL(inst, gran, limit) {
+    const q = new URLSearchParams({ symbol: inst, productType: "USDT-FUTURES", granularity: gran, limit: String(limit) });
+    return "https://api.bitget.com/api/v2/mix/market/candles?" + q.toString();
+  }
+  function parseCandles(j) {
+    if (!j || j.code !== "00000" || !Array.isArray(j.data)) return [];
+    return j.data.map((k) => ({
+      time: Math.floor(+k[0] / 1000), open: +k[1], high: +k[2], low: +k[3], close: +k[4], volume: +k[5] || 0,
+    })).filter((b) => Number.isFinite(b.time) && Number.isFinite(b.close)).sort((a, b) => a.time - b.time);
+  }
+  function foldGoldH4(m15bars) {
+    const buckets = new Map();
+    const sorted = m15bars.slice().sort((a, b) => a.time - b.time);
+    for (const b of sorted) {
+      const t = Math.floor(goldH4OpenMs(b.time * 1000) / 1000);
+      const g = buckets.get(t);
+      if (!g) buckets.set(t, { time: t, open: b.open, high: b.high, low: b.low, close: b.close, volume: b.volume || 0 });
+      else {
+        g.high = Math.max(g.high, b.high);
+        g.low = Math.min(g.low, b.low);
+        g.close = b.close;
+        g.volume += b.volume || 0;
+      }
+    }
+    return [...buckets.values()].sort((a, b) => a.time - b.time);
+  }
+  function seedM15(bars) {
+    live.m15 = new Map();
+    for (const b of bars) live.m15.set(b.time, b);
+    if (live.m15.size < 80) return;
+    const keys = [...live.m15.keys()].sort((a, b) => a - b);
+    for (const k of keys.slice(0, keys.length - 48)) live.m15.delete(k);
+  }
+  function onGoldM15(bar) {
+    live.m15.set(bar.time, bar);
+    if (live.m15.size > 80) {
+      const keys = [...live.m15.keys()].sort((a, b) => a - b);
+      for (const k of keys.slice(0, keys.length - 48)) live.m15.delete(k);
+    }
+    const openMs = goldH4OpenMs(bar.time * 1000);
+    const parts = [...live.m15.values()].filter((x) => goldH4OpenMs(x.time * 1000) === openMs).sort((a, b) => a.time - b.time);
+    const h4 = foldGoldH4(parts)[0];
+    if (h4) applyLiveBars([h4]);
+  }
+  function backfillLimit() {
+    if (!state.bars.length) return 50;
+    const lastMs = state.bars[state.bars.length - 1].time * 1000;
+    const span = state.sym === "XAUUSD" && state.tf === "H4" ? 15 * 60 * 1000 : TF_MS[state.tf];
+    return Math.max(5, Math.min(1000, Math.ceil((Date.now() - lastMs) / span) + 3));
+  }
+  async function backfillActive() {
+    const req = ++live.req;
+    const sym = state.sym;
+    const tf = state.tf;
+    if (!state.bars.length) return false;
+    if (sym === "XAUUSD") {
+      try { await live.basisReady; } catch (e) {}
+      if (req !== live.req || sym !== state.sym || tf !== state.tf) return false;
+      if (goldClosedNow()) return false;
+    }
+    const goldH4 = sym === "XAUUSD" && tf === "H4";
+    const gran = goldH4 ? "15m" : BITGET_IV[tf];
+    const bars = parseCandles(await getJSON(candlesURL(INST[sym], gran, backfillLimit()), 8000));
+    if (req !== live.req || sym !== state.sym || tf !== state.tf) return false;
+    if (!bars.length) return false;
+    const shifted = sym === "XAUUSD" ? shiftGold(bars) : bars;
+    if (goldH4) {
+      seedM15(shifted);
+      return applyLiveBars(foldGoldH4(shifted));
+    }
+    return applyLiveBars(shifted);
+  }
+  async function refreshTickers() {
+    const j = await getJSON("https://api.bitget.com/api/v2/mix/market/tickers?productType=USDT-FUTURES", 8000);
+    if (!j || j.code !== "00000" || !Array.isArray(j.data)) return false;
+    const want = new Set(Object.values(INST));
+    let n = 0;
+    for (const row of j.data) {
+      if (!want.has(row.symbol)) continue;
+      const sym = SYM_OF[row.symbol];
+      const px = +row.lastPr;
+      if (!sym || !Number.isFinite(px)) continue;
+      applyTicker(sym, px, +row.ts || Date.now());
+      n += 1;
+    }
+    return n > 0;
+  }
+  async function pullSpot() {
+    const j = await getJSON("https://api.gold-api.com/price/XAU", 8000);
+    if (!j || !Number.isFinite(+j.price)) return;
+    live.spot = +j.price;
+    if (state.sym === "XAUUSD") {
+      const note = $("gold-note");
+      if (note && !note.hidden) note.textContent = goldCaption(true);
+    }
+  }
+  function candleArgFor(sym, tf) {
+    // 黄金 4 小时按纽约 17:00 对齐，和 Bitget 的 UTC 4 小时桶不是同一根，所以用 15 分钟线在本地合成。
+    const channel = sym === "XAUUSD" && tf === "H4" ? "candle15m" : BITGET_CH[tf];
+    return { instType: "USDT-FUTURES", channel, instId: INST[sym] };
+  }
+  function setCandleSub() {
+    const next = candleArgFor(state.sym, state.tf);
+    const prev = live.candleArg;
+    live.candleArg = next;
+    const ws = live.ws;
+    if (!ws || ws.readyState !== 1) return;
+    if (prev && (prev.channel !== next.channel || prev.instId !== next.instId)) {
+      try { ws.send(JSON.stringify({ op: "unsubscribe", args: [prev] })); } catch (e) {}
+    }
+    try { ws.send(JSON.stringify({ op: "subscribe", args: [next] })); } catch (e) {}
+  }
+  function watchChart() {
+    setCandleSub();
+    backfillActive();
+  }
+  function onCandleMsg(arg, data) {
+    if (!live.candleArg || !arg) return;
+    if (arg.instId !== live.candleArg.instId || arg.channel !== live.candleArg.channel) return;
+    if (state.sym === "XAUUSD" && (!live.basisKnown || goldClosedNow())) return;
+    const bars = parseCandles({ code: "00000", data: data || [] });
+    if (!bars.length) return;
+    const shifted = state.sym === "XAUUSD" ? shiftGold(bars) : bars;
+    if (state.sym === "XAUUSD" && state.tf === "H4") {
+      for (const b of shifted) onGoldM15(b);
+      return;
+    }
+    applyLiveBars(shifted);
+  }
+  function setMode(mode) {
+    live.mode = mode;
+    const el = $("live-status");
+    if (!el) return;
+    if (mode === "live") { el.className = "live-status live"; el.textContent = "● 实时"; }
+    else if (mode === "poll") { el.className = "live-status delayed"; el.textContent = "○ 延迟"; }
+    else if (mode === "down") { el.className = "live-status down"; el.textContent = "○ 离线"; }
+    else { el.className = "live-status"; el.textContent = "○ 连接中"; }
+  }
+  async function pollOnce() {
+    const okT = await refreshTickers();
+    const okC = state.bars.length ? await backfillActive() : false;
+    if (okT || okC) {
+      live.pollFails = 0;
+      if (live.mode !== "live") setMode("poll");
+    } else if (live.mode !== "live") {
+      live.pollFails += 1;
+      if (live.pollFails >= 2) setMode("down");
+    }
+  }
+  function startPoll() {
+    if (live.poll) return;
+    if (live.mode !== "live") setMode("poll");
+    pollOnce();
+    live.poll = setInterval(pollOnce, 6000);
+  }
+  function stopPoll() {
+    if (live.poll) { clearInterval(live.poll); live.poll = 0; }
+  }
+  function scheduleReconnect() {
+    if (live.reconnect) return;
+    const wait = Math.min(30000, 1000 * Math.pow(2, live.attempt));
+    live.attempt += 1;
+    live.reconnect = setTimeout(() => { live.reconnect = 0; connectFeed(); }, wait);
+  }
+  function connectFeed() {
+    if (live.reconnect) { clearTimeout(live.reconnect); live.reconnect = 0; }
+    const prev = live.ws;
+    live.ws = null;
+    if (prev) { try { prev.onclose = null; prev.close(); } catch (e) {} }
+    if (live.ping) { clearInterval(live.ping); live.ping = 0; }
+    if (live.watchdog) { clearInterval(live.watchdog); live.watchdog = 0; }
+    setMode(live.mode === "poll" ? "poll" : "connecting");
+    let ws;
+    try { ws = new WebSocket("wss://ws.bitget.com/v2/ws/public"); }
+    catch (e) { startPoll(); scheduleReconnect(); return; }
+    live.ws = ws;
+    if (live.openTimer) clearTimeout(live.openTimer);
+    live.openTimer = setTimeout(() => { if (live.ws === ws && ws.readyState !== 1) startPoll(); }, 3000);
+    ws.onopen = () => {
+      if (live.ws !== ws) return;
+      clearTimeout(live.openTimer);
+      live.attempt = 0;
+      live.lastMsg = Date.now();
+      stopPoll();
+      setMode("live");
+      const tickers = ORDER.map(([sym]) => ({ instType: "USDT-FUTURES", channel: "ticker", instId: INST[sym] }));
+      try {
+        ws.send(JSON.stringify({ op: "subscribe", args: tickers }));
+        if (live.candleArg) ws.send(JSON.stringify({ op: "subscribe", args: [live.candleArg] }));
+      } catch (e) {}
+      live.ping = setInterval(() => { if (ws.readyState === 1) { try { ws.send("ping"); } catch (err) {} } }, 25000);
+      live.watchdog = setInterval(() => {
+        if (live.ws !== ws || ws.readyState !== 1) return;
+        if (live.lastMsg && Date.now() - live.lastMsg > 40000) { try { ws.close(); } catch (err) {} }
+      }, 10000);
+      backfillActive();
+      refreshTickers();
+    };
+    ws.onmessage = (ev) => {
+      if (live.ws !== ws) return;
+      live.lastMsg = Date.now();
+      const text = typeof ev.data === "string" ? ev.data : "";
+      if (text === "pong") return;
+      let msg;
+      try { msg = JSON.parse(text); } catch (e) { return; }
+      if (!msg || msg.event === "subscribe" || msg.event === "unsubscribe" || msg.op === "pong") return;
+      if (msg.event === "error") { startPoll(); return; }
+      const ch = msg.arg && msg.arg.channel;
+      if (ch === "ticker") {
+        const row = Array.isArray(msg.data) ? msg.data[0] : null;
+        if (row) applyTicker(SYM_OF[msg.arg.instId], +row.lastPr, +row.ts || Date.now());
+        return;
+      }
+      if (ch && ch.indexOf("candle") === 0) onCandleMsg(msg.arg, msg.data);
+    };
+    ws.onerror = () => {};
+    ws.onclose = () => {
+      if (live.ws !== ws) return;
+      live.ws = null;
+      if (live.ping) { clearInterval(live.ping); live.ping = 0; }
+      if (live.watchdog) { clearInterval(live.watchdog); live.watchdog = 0; }
+      startPoll();
+      scheduleReconnect();
+    };
+  }
+  function bootFeed() {
+    setMode("connecting");
+    connectFeed();
+    refreshTickers();
+    pullSpot();
+    if (live.spotTimer) clearInterval(live.spotTimer);
+    live.spotTimer = setInterval(pullSpot, 60000);
+    live.basisReady.then(() => { paintGoldBits(); refreshTickers(); backfillActive(); });
+    document.addEventListener("visibilitychange", () => {
+      if (document.visibilityState !== "visible") return;
+      backfillActive();
+      refreshTickers();
+      const ws = live.ws;
+      if (!ws || ws.readyState !== 1) {
+        live.attempt = 0;
+        if (live.reconnect) { clearTimeout(live.reconnect); live.reconnect = 0; }
+        connectFeed();
+      }
+    });
   }
 
   function renderCards() {
@@ -646,13 +1077,15 @@
     host.innerHTML = ORDER.map(([sym, name]) => {
       const row = (state.snap.symbols || []).find((s) => s.sym === sym) || {};
       const bias = biasOf(row.h4);
-      const down = nicePx(row.down && row.down.price);
-      const up = nicePx(row.up && row.up.price);
+      const down = pxOf(sym, row.down && row.down.price);
+      const up = pxOf(sym, row.up && row.up.price);
       const n = todayCount(sym);
-      const closed = row.status === "休市" ? " · 休市" : "";
+      const closed = sym === "XAUUSD" ? (goldClosedNow() ? " · 休市" : "") : (row.status === "休市" ? " · 休市" : "");
+      const caliber = sym === "XAUUSD" ? `<span class="caliber">${esc(caliberText())}</span>` : "";
       return `<button type="button" class="card" data-sym="${sym}" aria-pressed="${sym === state.sym ? "true" : "false"}">
         <span class="card-top"><span class="card-name">${name}</span><span class="bias ${bias.cls}">${bias.word}</span></span>
-        <span class="price">${nicePx(row.price) || "—"}</span>
+        <span class="price">${pxOf(sym, displayPrice(sym)) || "—"}</span>
+        ${caliber}
         <span class="lv">${down ? "下方支撑 " + down : "下方支撑 —"}</span>
         <span class="lv">${up ? "上方压力 " + up : "上方压力 —"}</span>
         <span class="count">今日 ${n} 条${closed}</span>
@@ -710,9 +1143,9 @@
     $("ctx").innerHTML = ORDER.map(([sym, name]) => {
       const r = (state.snap.symbols || []).find((s) => s.sym === sym) || {};
       const bias = biasOf(r.h4);
-      const up = nicePx(r.up && r.up.price);
-      const down = nicePx(r.down && r.down.price);
-      return `<div class="ctx-item"><strong>${name} ${nicePx(r.price) || "—"} · ${bias.word}</strong>
+      const up = pxOf(sym, r.up && r.up.price);
+      const down = pxOf(sym, r.down && r.down.price);
+      return `<div class="ctx-item"><strong>${name} ${pxOf(sym, r.price) || "—"} · ${bias.word}</strong>
         <p>4 小时 ${esc(r.h4 || "—")}，日线 ${esc(r.d1 || "—")}</p>
         <p>上方压力 ${up || "—"}，下方支撑 ${down || "—"}</p>
         <p>${esc(r.pd || "区间未知")} · ${esc(r.status || "")}${r.dataTo ? " · 数据至 " + esc(r.dataTo) : ""}</p>
@@ -739,6 +1172,7 @@
     $("updated").textContent = "更新于 " + hm(snap.generatedMs) + "（马来西亚时间）";
     const stale = Date.now() - snap.generatedMs > STALE_MS;
     $("stale").hidden = !stale;
+    syncGoldSession();
   }
   function renderAll() {
     renderClock();
@@ -792,8 +1226,10 @@
       $("updated").textContent = "还没有读到数据";
       return;
     }
+    readBasis(state.snap);
     renderAll();
     showSymbol();
+    bootFeed();
     setInterval(renderClock, 30000);
     setInterval(async () => {
       try {
@@ -801,8 +1237,10 @@
         const prev = state.snap.generatedMs;
         state.snap = data.snap;
         state.charts = data.charts;
+        readBasis(state.snap);
         renderAll();
         if (data.snap.generatedMs !== prev) showSymbol();
+        else paintGoldBits();
       } catch (e) {}
     }, 180000);
   }
