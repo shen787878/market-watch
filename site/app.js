@@ -1,5 +1,6 @@
 /* 极简看盘表。实时价只走一条 Bitget 公开 WS（六个 ticker），断线后退避重连并改拉 REST。
-   黄金按扫描 JSON 的 goldBasis 从 Bitget XAUUSDT 平移到 XM 口径。提醒和关键位来自同一份快照，页面不画 K 线。 */
+   黄金按扫描 JSON 的 goldBasis 从 Bitget XAUUSDT 平移到 XM 口径。提醒和关键位来自同一份快照。
+   第三行和展开层的做单思路只按日线/4H、现价、关键位和 ATR 推演。页面不画 K 线，也不下单。 */
 (function () {
   const ORDER = [
     ["XAUUSD", "黄金"],
@@ -13,7 +14,6 @@
   const SYM_OF = { XAUUSDT: "XAUUSD", BTCUSDT: "BTCUSDT", ETHUSDT: "ETHUSDT", SOLUSDT: "SOLUSDT", BNBUSDT: "BNBUSDT", XRPUSDT: "XRPUSDT" };
   const DP = { XAUUSD: 2, BTCUSDT: 1, ETHUSDT: 2, SOLUSDT: 2, BNBUSDT: 2, XRPUSDT: 4 };
   const STALE_MS = 45 * 60 * 1000;
-  const DAY_MS = 24 * 60 * 60 * 1000;
 
   const state = { snap: null, open: "", q: {} };
   const live = {
@@ -185,34 +185,8 @@ function cleanedLines(alert) {
   }
   return all.slice().sort((a, b) => b.score - a.score || a.i - b.i).slice(0, 2).sort((a, b) => a.i - b.i).map((x) => x.c);
 }
-  function takeaway(alert) {
-    const blob = (alert.lines || []).join("\n");
-    const tags = [];
-    const add = (t) => { if (t && tags.indexOf(t) < 0 && tags.length < 3) tags.push(t); };
-    if (/扫上方|扫下方|扫等高|扫等低|扫前高|扫前低|扫流动性/.test(blob)) add("扫流动性");
-    if (/背离/.test(blob)) add("背离");
-    if (/结构转空/.test(blob)) add("结构转空");
-    else if (/结构转多/.test(blob)) add("结构转多");
-    else if (/CHoCH|BOS|结构突破|结构转折/.test(blob)) add("结构");
-    if (/双顶/.test(blob)) add("双顶");
-    if (/双底/.test(blob)) add("双底");
-    if (tags.length < 3 && /跌破/.test(blob)) add("跌破");
-    else if (tags.length < 3 && /突破/.test(blob)) add("突破");
-    const catMap = {
-      "扫流动性": "扫流动性", "背离": "背离", "结构": "结构", "支撑阻力": "关键位",
-      "均线": "均线", "MACD零轴": "动能", "FVG或OB": "订单区", "形态": "形态", "量能": "放量",
-    };
-    for (const c of alert.cats || []) add(catMap[c] || c);
-    const bias = alert.dir < 0 ? "偏空" : "偏多";
-    const when = clockOf(alert);
-    return tags.length ? when + " " + bias + " · " + tags.join(" / ") : when + " " + bias;
-  }
   function alertsOf(sym) {
     return ((state.snap && state.snap.alerts) || []).filter((a) => a.sym === sym).sort((a, b) => b.t - a.t);
-  }
-  function recentAlert(sym) {
-    const cut = Date.now() - DAY_MS;
-    return alertsOf(sym).find((a) => a.t >= cut) || null;
   }
 
   function levelPrice(lv) {
@@ -289,6 +263,87 @@ function cleanedLines(alert) {
   function factHTML(key, title) {
     return `<div><dt>${title}</dt><dd data-fact="${key}-px">—</dd><dd class="sub" data-fact="${key}-sub"></dd></div>`;
   }
+  function planItem(key, label, extra) {
+    const hint = extra ? `<span class="hint">${extra}</span>` : "";
+    return `<div class="plan-item"><div class="k">${label}${hint}</div><div class="v" data-plan="${key}"></div></div>`;
+  }
+  function planHTML() {
+    return `<section class="plan" aria-label="做单思路">
+      <h2>做单思路</h2>
+      <div class="plan-sec">
+        <h3>背景判断</h3>
+        <p class="ctx" data-plan="context"></p>
+      </div>
+      <div class="plan-sec">
+        <h3 data-plan="title">主计划</h3>
+        ${planItem("zone", "关注区间")}
+        <div class="plan-item"><div class="k">确认触发<span class="hint">满足其一再进</span></div><ol data-plan="triggers"></ol></div>
+        ${planItem("stop", "止损与失效")}
+        <div class="plan-item"><div class="k">分批止盈</div><div class="v tp" data-plan="tp1"></div><div class="v tp" data-plan="tp2"></div><span class="rr-bad" data-plan="warn" hidden></span></div>
+        <p class="risk" data-plan="risk"></p>
+      </div>
+      <div class="plan-sec">
+        <h3>备选剧本</h3>
+        ${planItem("b1", "若突破失效位")}
+        ${planItem("b2", "若未给反抽直接破位")}
+      </div>
+      <p class="plan-note">规则推演参考，需结合 K 线确认</p>
+    </section>`;
+  }
+  function setText(el, text) {
+    if (el && el.textContent !== text) el.textContent = text;
+  }
+  function latestAlert(sym) {
+    const cut = Date.now() - 24 * 60 * 60 * 1000;
+    const a = alertsOf(sym).find((x) => x.t >= cut);
+    if (!a || !(a.dir > 0 || a.dir < 0)) return null;
+    return { dir: a.dir, tm: a.tm || clockOf(a) };
+  }
+  function paintTriggers(ol, items) {
+    if (!ol) return;
+    const next = (items || []).join("\n");
+    if (ol.dataset.v === next) return;
+    ol.dataset.v = next;
+    ol.replaceChildren.apply(ol, (items || []).map((t) => {
+      const li = document.createElement("li");
+      li.textContent = t;
+      return li;
+    }));
+  }
+  function paintPlan(rowEl, sym, q) {
+    if (typeof MWPlan === "undefined") return;
+    const row = rowOf(sym);
+    const plan = MWPlan.build({
+      sym: sym, d1: row.d1, h4: row.h4, price: Number(q.px), atr: Number(row.atr),
+      up: row.up, down: row.down, pd: row.pd, pdPct: row.pdPct, alert: latestAlert(sym), closed: !!q.closed,
+    });
+    const hint = rowEl.querySelector("[data-hint]");
+    if (hint) {
+      const cls = "line3 " + plan.tone;
+      if (hint.className !== cls) hint.className = cls;
+      setText(hint, plan.hint);
+    }
+    const title = rowEl.querySelector('[data-plan="title"]');
+    if (title) {
+      const cls = plan.planTitle.indexOf("顺势") >= 0 ? "bias-" + plan.dirTone : "";
+      if (title.className !== cls) title.className = cls;
+      setText(title, plan.planTitle);
+    }
+    setText(rowEl.querySelector('[data-plan="context"]'), plan.context);
+    setText(rowEl.querySelector('[data-plan="zone"]'), plan.zone);
+    paintTriggers(rowEl.querySelector('[data-plan="triggers"]'), plan.triggers);
+    setText(rowEl.querySelector('[data-plan="stop"]'), plan.stop);
+    setText(rowEl.querySelector('[data-plan="tp1"]'), plan.tp1);
+    setText(rowEl.querySelector('[data-plan="tp2"]'), plan.tp2);
+    setText(rowEl.querySelector('[data-plan="risk"]'), plan.risk);
+    setText(rowEl.querySelector('[data-plan="b1"]'), plan.b1);
+    setText(rowEl.querySelector('[data-plan="b2"]'), plan.b2);
+    const warn = rowEl.querySelector('[data-plan="warn"]');
+    if (warn) {
+      warn.hidden = !plan.warn;
+      setText(warn, plan.warn);
+    }
+  }
   function notesHTML(sym) {
     const list = alertsOf(sym).slice(0, 3);
     if (!list.length) return '<div class="notes"><p class="quiet">最近没有提醒</p></div>';
@@ -308,9 +363,7 @@ function cleanedLines(alert) {
       const d1 = trendOf(row.d1, "日");
       const h4 = trendOf(row.h4, "4H");
       const open = state.open === sym;
-      const recent = recentAlert(sym);
       const xm = sym === "XAUUSD" ? `<span class="xm"${showXm() ? "" : " hidden"}>≈XM</span>` : "";
-      const line3 = recent ? `<span class="line3">${esc(takeaway(recent))}</span>` : "";
       const spot = sym === "XAUUSD" ? `<p class="spot" id="gold-spot">${esc(spotLine())}</p>` : "";
       return `<article class="row${open ? " open" : ""}" data-sym="${sym}">
         <button type="button" class="row-main" aria-expanded="${open ? "true" : "false"}" aria-controls="d-${sym}">
@@ -323,10 +376,11 @@ function cleanedLines(alert) {
             <span class="right"><span class="price">—</span><span class="chg flat">—</span></span>
           </span>
           <span class="line2">${sideHTML("up", "阻")}<span class="sep">·</span>${sideHTML("dn", "支")}</span>
-          ${line3}
+          <span class="line3" data-hint></span>
         </button>
         <div class="drawer" id="d-${sym}" ${open ? "" : "inert"} aria-hidden="${open ? "false" : "true"}">
           <div class="drawer-in">
+            ${planHTML()}
             <dl class="facts">
               ${factHTML("res", "阻力")}
               ${factHTML("sup", "支撑")}
@@ -402,6 +456,7 @@ function cleanedLines(alert) {
     paintSide(rowEl.querySelector('[data-side="dn"]'), sym, sides.sup, livePx);
     paintFact(rowEl, "res", sym, sides.res, livePx);
     paintFact(rowEl, "sup", sym, sides.sup, livePx);
+    paintPlan(rowEl, sym, q);
   }
   function paintGoldBits() {
     const rowEl = document.querySelector('#rows .row[data-sym="XAUUSD"]');
