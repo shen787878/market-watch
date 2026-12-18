@@ -263,23 +263,59 @@ function cleanedLines(alert) {
   function factHTML(key, title) {
     return `<div><dt>${title}</dt><dd data-fact="${key}-px">—</dd><dd class="sub" data-fact="${key}-sub"></dd></div>`;
   }
-  function planRow(key, label, withRule) {
-    const rule = withRule ? '<span class="rule" data-plan="rule"></span>' : "";
-    const warn = key === "tgt" ? '<span class="rr-bad" data-plan="warn" hidden></span>' : "";
-    return `<div class="plan-row"><div class="k">${label}</div><div class="v"><span data-plan="${key}"></span>${rule}${warn}</div></div>`;
+  function planItem(key, label, extra) {
+    const hint = extra ? `<span class="hint">${extra}</span>` : "";
+    return `<div class="plan-item"><div class="k">${label}${hint}</div><div class="v" data-plan="${key}"></div></div>`;
   }
   function planHTML() {
-    return `<section class="plan" aria-label="做单思路"><h2>做单思路</h2>${planRow("dir", "思路方向")}${planRow("entry", "关注入场", true)}${planRow("inv", "失效参考")}${planRow("tgt", "目标与盈亏比")}<p class="plan-note">规则推演参考，需结合 K 线确认</p></section>`;
+    return `<section class="plan" aria-label="做单思路">
+      <h2>做单思路</h2>
+      <div class="plan-sec">
+        <h3>背景判断</h3>
+        <p class="ctx" data-plan="context"></p>
+      </div>
+      <div class="plan-sec">
+        <h3 data-plan="title">主计划</h3>
+        ${planItem("zone", "关注区间")}
+        <div class="plan-item"><div class="k">确认触发<span class="hint">满足其一再进</span></div><ol data-plan="triggers"></ol></div>
+        ${planItem("stop", "止损与失效")}
+        <div class="plan-item"><div class="k">分批止盈</div><div class="v tp" data-plan="tp1"></div><div class="v tp" data-plan="tp2"></div><span class="rr-bad" data-plan="warn" hidden></span></div>
+        <p class="risk" data-plan="risk"></p>
+      </div>
+      <div class="plan-sec">
+        <h3>备选剧本</h3>
+        ${planItem("b1", "若突破失效位")}
+        ${planItem("b2", "若未给反抽直接破位")}
+      </div>
+      <p class="plan-note">规则推演参考，需结合 K 线确认</p>
+    </section>`;
   }
   function setText(el, text) {
     if (el && el.textContent !== text) el.textContent = text;
+  }
+  function latestAlert(sym) {
+    const cut = Date.now() - 24 * 60 * 60 * 1000;
+    const a = alertsOf(sym).find((x) => x.t >= cut);
+    if (!a || !(a.dir > 0 || a.dir < 0)) return null;
+    return { dir: a.dir, tm: a.tm || clockOf(a) };
+  }
+  function paintTriggers(ol, items) {
+    if (!ol) return;
+    const next = (items || []).join("\n");
+    if (ol.dataset.v === next) return;
+    ol.dataset.v = next;
+    ol.replaceChildren.apply(ol, (items || []).map((t) => {
+      const li = document.createElement("li");
+      li.textContent = t;
+      return li;
+    }));
   }
   function paintPlan(rowEl, sym, q) {
     if (typeof MWPlan === "undefined") return;
     const row = rowOf(sym);
     const plan = MWPlan.build({
       sym: sym, d1: row.d1, h4: row.h4, price: Number(q.px), atr: Number(row.atr),
-      up: row.up, down: row.down, closed: !!q.closed,
+      up: row.up, down: row.down, pd: row.pd, pdPct: row.pdPct, alert: latestAlert(sym), closed: !!q.closed,
     });
     const hint = rowEl.querySelector("[data-hint]");
     if (hint) {
@@ -287,16 +323,21 @@ function cleanedLines(alert) {
       if (hint.className !== cls) hint.className = cls;
       setText(hint, plan.hint);
     }
-    const dirEl = rowEl.querySelector('[data-plan="dir"]');
-    if (dirEl) {
-      const cls = "bias-" + plan.dirTone;
-      if (dirEl.className !== cls) dirEl.className = cls;
-      setText(dirEl, plan.dir);
+    const title = rowEl.querySelector('[data-plan="title"]');
+    if (title) {
+      const cls = plan.planTitle.indexOf("顺势") >= 0 ? "bias-" + plan.dirTone : "";
+      if (title.className !== cls) title.className = cls;
+      setText(title, plan.planTitle);
     }
-    setText(rowEl.querySelector('[data-plan="entry"]'), plan.entry);
-    setText(rowEl.querySelector('[data-plan="rule"]'), plan.rule);
-    setText(rowEl.querySelector('[data-plan="inv"]'), plan.inv);
-    setText(rowEl.querySelector('[data-plan="tgt"]'), plan.target);
+    setText(rowEl.querySelector('[data-plan="context"]'), plan.context);
+    setText(rowEl.querySelector('[data-plan="zone"]'), plan.zone);
+    paintTriggers(rowEl.querySelector('[data-plan="triggers"]'), plan.triggers);
+    setText(rowEl.querySelector('[data-plan="stop"]'), plan.stop);
+    setText(rowEl.querySelector('[data-plan="tp1"]'), plan.tp1);
+    setText(rowEl.querySelector('[data-plan="tp2"]'), plan.tp2);
+    setText(rowEl.querySelector('[data-plan="risk"]'), plan.risk);
+    setText(rowEl.querySelector('[data-plan="b1"]'), plan.b1);
+    setText(rowEl.querySelector('[data-plan="b2"]'), plan.b2);
     const warn = rowEl.querySelector('[data-plan="warn"]');
     if (warn) {
       warn.hidden = !plan.warn;
