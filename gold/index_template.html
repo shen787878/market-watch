@@ -1,0 +1,541 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+  <meta name="color-scheme" content="dark">
+  <meta name="theme-color" content="#0b0c0e">
+  <title>黄金条件表</title>
+  <style>
+    :root {
+      color-scheme: dark;
+      --bg: #0b0c0e;
+      --surface: #121418;
+      --surface-2: #171a20;
+      --text: #f3f4f6;
+      --muted: #8e96a3;
+      --faint: #636c78;
+      --line: rgba(255, 255, 255, 0.08);
+      --line-soft: rgba(255, 255, 255, 0.045);
+      --up: #3ecf8e;
+      --down: #ff5c6a;
+      --near: #e6c15a;
+    }
+    * { box-sizing: border-box; }
+    html, body { margin: 0; padding: 0; }
+    html {
+      overflow-x: hidden;
+      -webkit-text-size-adjust: 100%;
+      text-size-adjust: 100%;
+    }
+    body {
+      min-height: 100vh;
+      background: var(--bg);
+      color: var(--text);
+      font: 14px/1.38 "PingFang SC", "Hiragino Sans GB", "Noto Sans CJK SC", "Noto Sans SC", "Microsoft YaHei", "Segoe UI", sans-serif;
+      -webkit-font-smoothing: antialiased;
+      overflow-x: hidden;
+    }
+    button { font: inherit; color: inherit; cursor: pointer; }
+    h1, p { margin: 0; }
+
+    .wrap {
+      width: min(440px, 100%);
+      margin: 0 auto;
+      padding: 12px 10px 20px;
+    }
+
+    /* Header */
+    .head {
+      padding: 2px 2px 10px;
+    }
+    .head-top {
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      gap: 8px;
+    }
+    .title-group {
+      display: flex;
+      align-items: center;
+      gap: 6px;
+    }
+    h1 {
+      font-size: 19px;
+      font-weight: 650;
+      letter-spacing: 0.02em;
+    }
+    .pill-caliber {
+      padding: 1px 6px;
+      border: 1px solid var(--line);
+      border-radius: 999px;
+      color: var(--muted);
+      font-size: 10px;
+      font-weight: 600;
+    }
+    .live-status {
+      font-size: 11px;
+      font-weight: 650;
+      padding: 3px 8px;
+      border-radius: 999px;
+      white-space: nowrap;
+      color: var(--up);
+      background: rgba(62, 207, 142, 0.12);
+    }
+    .live-status.stale {
+      color: var(--near);
+      background: rgba(230, 193, 90, 0.14);
+    }
+
+    .price-row {
+      display: flex;
+      align-items: baseline;
+      justify-content: space-between;
+      margin-top: 6px;
+      gap: 8px;
+    }
+    .price-main {
+      display: flex;
+      align-items: baseline;
+      gap: 8px;
+    }
+    .price-val {
+      font-size: 26px;
+      font-weight: 700;
+      font-variant-numeric: tabular-nums;
+      letter-spacing: -0.02em;
+    }
+    .price-chg {
+      font-size: 13px;
+      font-weight: 600;
+      font-variant-numeric: tabular-nums;
+    }
+    .price-chg.up { color: var(--up); }
+    .price-chg.down { color: var(--down); }
+    .updated-time {
+      font-size: 11px;
+      color: var(--muted);
+      font-variant-numeric: tabular-nums;
+      text-align: right;
+    }
+    .source-note {
+      margin-top: 3px;
+      font-size: 11px;
+      color: var(--faint);
+      line-height: 1.35;
+    }
+
+    /* Tabs */
+    .tabs {
+      display: grid;
+      grid-template-columns: 1fr 1fr;
+      gap: 4px;
+      padding: 3px;
+      background: var(--surface);
+      border: 1px solid var(--line);
+      border-radius: 12px;
+      margin-bottom: 6px;
+    }
+    .tab-btn {
+      border: 0;
+      background: transparent;
+      color: var(--muted);
+      font-size: 13px;
+      font-weight: 600;
+      padding: 7px 6px;
+      border-radius: 9px;
+      transition: background 140ms ease, color 140ms ease;
+    }
+    .tab-btn.active {
+      background: rgba(255, 255, 255, 0.09);
+      color: var(--text);
+    }
+    .tab-sub {
+      font-size: 10px;
+      font-weight: 500;
+      color: var(--faint);
+      margin-left: 3px;
+    }
+    .tab-btn.active .tab-sub {
+      color: var(--muted);
+    }
+
+    .win-note {
+      font-size: 11px;
+      color: var(--muted);
+      padding: 0 2px 7px;
+      line-height: 1.35;
+    }
+
+    /* Table Board */
+    .board {
+      background: var(--surface);
+      border: 1px solid var(--line);
+      border-radius: 14px;
+      overflow: hidden;
+    }
+    table {
+      width: 100%;
+      border-collapse: collapse;
+      table-layout: fixed;
+    }
+    thead th {
+      background: var(--surface-2);
+      color: var(--muted);
+      font-size: 11px;
+      font-weight: 650;
+      padding: 7px 3px;
+      text-align: center;
+      border-bottom: 1px solid var(--line);
+    }
+    thead th:first-child {
+      text-align: left;
+      padding-left: 10px;
+    }
+    tbody tr + tr td {
+      border-top: 1px solid var(--line-soft);
+    }
+    tbody tr.has-hit {
+      background: rgba(62, 207, 142, 0.025);
+    }
+    td {
+      padding: 6px 3px;
+      vertical-align: middle;
+      text-align: center;
+      font-variant-numeric: tabular-nums;
+    }
+    td.cond-col {
+      text-align: left;
+      padding: 6px 4px 6px 10px;
+    }
+    .cond-name {
+      font-size: 12px;
+      font-weight: 550;
+      color: var(--text);
+      line-height: 1.25;
+      display: flex;
+      align-items: center;
+      flex-wrap: wrap;
+      gap: 4px;
+    }
+    .cond-col.muted-row .cond-name {
+      color: var(--muted);
+      font-weight: 450;
+    }
+    .res-badge {
+      display: inline-block;
+      padding: 0 4px;
+      border-radius: 4px;
+      font-size: 9.5px;
+      font-weight: 650;
+      line-height: 1.45;
+      color: var(--near);
+      background: rgba(230, 193, 90, 0.14);
+      border: 1px solid rgba(230, 193, 90, 0.25);
+    }
+    .res-tfs {
+      font-size: 9.5px;
+      color: var(--faint);
+      margin-top: 1px;
+    }
+
+    /* Checked Cell */
+    .cell-hit {
+      display: flex;
+      flex-direction: column;
+      align-items: center;
+      justify-content: center;
+      line-height: 1.18;
+      gap: 1px;
+    }
+    .cell-top {
+      display: flex;
+      align-items: center;
+      justify-content: center;
+      gap: 2px;
+      font-size: 10.5px;
+      font-weight: 650;
+      color: var(--text);
+    }
+    .check-icon {
+      font-size: 10px;
+      line-height: 1;
+    }
+    .cell-px {
+      font-size: 10px;
+      color: var(--up);
+      font-weight: 600;
+    }
+    .cell-meta {
+      font-size: 9px;
+      color: var(--muted);
+      white-space: nowrap;
+      overflow: hidden;
+      text-overflow: ellipsis;
+      max-width: 100%;
+    }
+
+    /* Column widths */
+    table.cols-4 col.c-name { width: 32%; }
+    table.cols-4 col.c-tf   { width: 17%; }
+    table.cols-3 col.c-name { width: 37%; }
+    table.cols-3 col.c-tf   { width: 21%; }
+
+        /* State rows */
+    tr.state-row td { background: rgba(255, 255, 255, 0.025); }
+    .state-note { font-size: 9.5px; color: var(--faint); margin-top: 1px; }
+    .st { display: flex; flex-direction: column; align-items: center; line-height: 1.2; gap: 1px; }
+    .st-main { font-size: 11px; font-weight: 650; }
+    .st-main.bull { color: var(--up); }
+    .st-main.bear { color: var(--down); }
+    .st-main.mixed { color: var(--muted); }
+    .st-sub { font-size: 9px; color: var(--muted); }
+    .st-eq { font-size: 10px; font-weight: 600; color: var(--near); }
+    .legend { margin-top: 8px; padding: 0 2px; font-size: 10.5px; color: var(--faint); line-height: 1.5; }
+
+    /* Observation Box */
+    .obs-card {
+      margin-top: 10px;
+      padding: 9px 11px;
+      background: var(--surface);
+      border: 1px solid var(--line);
+      border-radius: 12px;
+    }
+    .obs-label {
+      font-size: 11px;
+      font-weight: 650;
+      color: var(--muted);
+      margin-bottom: 3px;
+    }
+    .obs-text {
+      font-size: 12px;
+      color: var(--text);
+      line-height: 1.48;
+    }
+
+    .foot {
+      margin-top: 9px;
+      padding: 0 2px;
+      font-size: 10.5px;
+      color: var(--faint);
+      line-height: 1.45;
+      text-align: center;
+    }
+  </style>
+</head>
+<body>
+  <main class="wrap">
+    <header class="head">
+      <div class="head-top">
+        <div class="title-group">
+          <h1>黄金条件表</h1>
+          <span id="caliber" class="pill-caliber">Swissquote 现货</span>
+        </div>
+        <span id="fresh-pill" class="live-status">● 数据新鲜</span>
+      </div>
+      <div class="price-row">
+        <div class="price-main">
+          <span id="price-val" class="price-val">--</span>
+          <span id="price-chg" class="price-chg">--</span>
+        </div>
+        <div id="updated-time" class="updated-time">--</div>
+      </div>
+      <p id="source-note" class="source-note">--</p>
+    </header>
+
+    <nav class="tabs" role="tablist" aria-label="周期切换">
+      <button id="tab-intraday" class="tab-btn active" role="tab" aria-selected="true" data-tab="intraday">
+        日内<span class="tab-sub">M5·M15·M30·H1</span>
+      </button>
+      <button id="tab-swing" class="tab-btn" role="tab" aria-selected="false" data-tab="swing">
+        波段<span class="tab-sub">H2·H4·D1</span>
+      </button>
+    </nav>
+
+    <p id="win-note" class="win-note">--</p>
+
+    <section class="board" aria-label="条件清单">
+      <table id="checklist-table" class="cols-4">
+        <colgroup id="table-cols"></colgroup>
+        <thead id="table-head"></thead>
+        <tbody id="table-body"></tbody>
+      </table>
+    </section>
+
+    <section class="obs-card" aria-label="盘面观察">
+      <p class="obs-label">盘面观察（仅作提醒，非进场指令）</p>
+      <p id="obs-text" class="obs-text">--</p>
+    </section>
+
+        <p class="legend">当前结构、均线排列、等高/等低是持续状态，一直显示，不随有效窗清空。等高/等低只在尚未被扫掉时显示；被扫后由「扫上方/下方流动性」打勾。斐波那契按该周期最近一段已确认摆动计算：上涨段从高往低量，下跌段从低往高量；0.5 同时是溢价/折价分界；0.618–0.786 标 OTE。</p>
+    <p id="foot-note" class="foot">仅作客观条件记录，单个 ✅ 不代表可以进场</p>
+  </main>
+
+  <script>
+    window.__DATA__ = null;
+
+    const TAB_TFS = {
+      intraday: [
+        { key: "5m",  label: "M5" },
+        { key: "15m", label: "M15" },
+        { key: "30m", label: "M30" },
+        { key: "1H",  label: "H1" },
+      ],
+      swing: [
+        { key: "2H", label: "H2" },
+        { key: "4H", label: "H4" },
+        { key: "1D", label: "D1" },
+      ],
+    };
+
+    let currentTab = new URLSearchParams(location.search).get("tab") === "swing" ? "swing" : "intraday";
+    let DATA = window.__DATA__;
+
+    function fmtPrice(v) {
+      return Number(v).toLocaleString("en-US", { minimumFractionDigits: 2, maximumFractionDigits: 2 });
+    }
+
+    function esc(s) {
+      return String(s).replace(/[&<>"']/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" }[c]));
+    }
+    }
+
+    function renderHeader() {
+      const p = DATA.price;
+      document.getElementById("caliber").textContent = p.caliber_badge;
+      document.getElementById("price-val").textContent = fmtPrice(p.display);
+
+      const chgEl = document.getElementById("price-chg");
+      const sign = p.chg_pts >= 0 ? "+" : "";
+      chgEl.textContent = sign + p.chg_pts.toFixed(2) + " (" + sign + p.chg_pct.toFixed(2) + "%)";
+      chgEl.className = "price-chg " + (p.chg_pts >= 0 ? "up" : "down");
+
+      document.getElementById("updated-time").textContent = DATA.updated_short + " (UTC+8)";
+      document.getElementById("source-note").textContent = p.source_note;
+
+      const freshEl = document.getElementById("fresh-pill");
+      if (DATA.fresh) {
+        freshEl.textContent = "● 数据新鲜";
+        freshEl.className = "live-status";
+      } else {
+        freshEl.textContent = "○ 快照已旧";
+        freshEl.className = "live-status stale";
+      }
+
+      if (DATA.uncomputed && DATA.uncomputed.length) {
+        document.getElementById("foot-note").textContent =
+          "仅作客观条件记录，单个 ✅ 不代表可以进场 · D1 仅 " + ((DATA.bars_count && DATA.bars_count["1D"]) ? (DATA.bars_count["1D"] + 1) : "不足 200") + " 根日线，D1 EMA200 未计算";
+      }
+    }
+
+    function renderTab(tab) {
+      currentTab = tab;
+      document.querySelectorAll(".tab-btn").forEach((btn) => {
+        const active = btn.dataset.tab === tab;
+        btn.classList.toggle("active", active);
+        btn.setAttribute("aria-selected", active ? "true" : "false");
+      });
+
+      document.getElementById("win-note").textContent = DATA.windows[tab];
+      document.getElementById("obs-text").textContent = DATA.observations[tab];
+
+      const tfs = TAB_TFS[tab];
+      const table = document.getElementById("checklist-table");
+      table.className = "cols-" + tfs.length;
+
+      document.getElementById("table-cols").innerHTML =
+        '<col class="c-name">' + tfs.map(() => '<col class="c-tf">').join("");
+
+      document.getElementById("table-head").innerHTML =
+        "<tr><th>条件</th>" + tfs.map((t) => "<th>" + esc(t.label) + "</th>").join("") + "</tr>";
+
+      const tbody = document.getElementById("table-body");
+      const S = DATA.states || {};
+
+      function stateRow(name, note, cellFn) {
+        return (
+          '<tr class="state-row"><td class="cond-col"><div class="cond-name"><span>' + esc(name) + "</span></div>" +
+          (note ? '<div class="state-note">' + esc(note) + "</div>" : "") + "</td>" +
+          tfs.map((t) => "<td>" + cellFn(t.key) + "</td>").join("") + "</tr>"
+        );
+      }
+      function dirClass(d) { return d === "bull" ? "bull" : d === "bear" ? "bear" : "mixed"; }
+
+      const structHtml = S.structure
+        ? stateRow("当前结构", "持续状态", (k) => {
+            const s = S.structure[k] || { dir: "unknown", label: "—" };
+            return '<div class="st"><span class="st-main ' + dirClass(s.dir) + '">' + esc(s.label) + "</span>" +
+              (s.detail ? '<span class="st-sub">' + esc(s.detail) + "</span>" : "") + "</div>";
+          })
+        : "";
+
+      const rowsHtml = DATA.rows.map((row) => {
+        const tabHas = tfs.some((t) => row.cells[t.key] != null);
+        const resHtml = row.resonance ? '<span class="res-badge">共振</span>' : "";
+        const resTfs = row.resonance ? '<div class="res-tfs">' + esc(row.resonance_tfs.join("·")) + "</div>" : "";
+        const cellsHtml = tfs.map((t) => {
+          const hit = row.cells[t.key];
+          if (!hit) return "<td></td>";
+          const shortT = tab === "swing" ? hit.time.replace(/^\d{2}-\d{2}\s+/, "") : hit.time;
+          const timeLine = tab === "swing" && t.key === "1D" ? hit.time : shortT;
+          return (
+            '<td><div class="cell-hit"><div class="cell-top"><span class="check-icon">✅</span><span>' + esc(timeLine) + "</span></div>" +
+            '<div class="cell-px">' + esc(Number(hit.price).toFixed(1)) + "</div>" +
+            (hit.tag ? '<div class="cell-meta">' + esc(hit.tag) + "</div>" : "") +
+            "</div></td>"
+          );
+        }).join("");
+        let extra = "";
+        if (row.id === "sweep_down" && S.equal) {
+          extra = stateRow("等高 / 等低", "未被扫时显示", (k) => {
+            const items = S.equal[k] || [];
+            if (!items.length) return "";
+            return '<div class="st">' + items.map((it) =>
+              '<span class="st-eq">' + esc(it.kind) + '</span><span class="st-sub">' + esc(Number(it.price).toFixed(1)) + "</span>"
+            ).join("") + "</div>";
+          });
+        }
+        if (row.id === "ema_touch" && S.ema_align) {
+          extra = stateRow("均线排列", "EMA20/60/120 · 持续", (k) => {
+            const s = S.ema_align[k] || { dir: "unknown", label: "—" };
+            return '<div class="st"><span class="st-main ' + dirClass(s.dir) + '">' + esc(s.label) + "</span></div>";
+          });
+        }
+        return (
+          '<tr class="' + (tabHas ? "has-hit" : "") + '"><td class="cond-col' + (tabHas ? "" : " muted-row") + '"><div class="cond-name"><span>' + esc(row.name) + "</span>" + resHtml + "</div>" + resTfs + "</td>" +
+          cellsHtml + "</tr>" + extra
+        );
+      }).join("");
+      tbody.innerHTML = structHtml + rowsHtml;
+    }
+
+    document.querySelectorAll(".tab-btn").forEach((btn) => {
+      btn.addEventListener("click", () => renderTab(btn.dataset.tab));
+    });
+
+    function renderAll() {
+      renderHeader();
+      renderTab(currentTab);
+    }
+    function applyFreshness() {
+      if (!DATA || !DATA.updated_ms) return;
+      DATA.fresh = (Date.now() - DATA.updated_ms) <= 45 * 60 * 1000;
+    }
+    async function loadData() {
+      try {
+        const resp = await fetch("data.json?t=" + Date.now(), { cache: "no-store" });
+        if (resp.ok) {
+          const j = await resp.json();
+          if (j && j.rows) DATA = j;
+        }
+      } catch (e) { /* keep embedded snapshot */ }
+      applyFreshness();
+      renderAll();
+    }
+    applyFreshness();
+    renderAll();
+    loadData();
+    setInterval(loadData, 5 * 60 * 1000);
+  </script>
+</body>
+</html>

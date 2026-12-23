@@ -1,0 +1,688 @@
+{
+  "updated_myt": "2026-12-23 18:12:10 MYT",
+  "updated_short": "12-23 18:12 MYT",
+  "updated_ms": 1798020730510,
+  "fresh": true,
+  "age_sec": 0,
+  "price": {
+    "display": 3607.62,
+    "bid": 3607.29,
+    "ask": 3607.95,
+    "chg_pts": 4.66,
+    "chg_pct": 0.13,
+    "bitget_raw": 3613.19,
+    "basis": 5.57,
+    "caliber_badge": "Swissquote 现货",
+    "source_note": "现货参考 Swissquote XAU/USD（3607.62）；K 线取 Bitget XAUUSDT 永续减实时基差 +5.57 对齐现货；非 XM 直接报价，与 XM GOLD# 可能差几个点"
+  },
+  "ref_levels": {
+    "pdh": 3632.05,
+    "pdl": 3568.45,
+    "pwh": 3725.67,
+    "pwl": 3612.96
+  },
+  "bars_count": {
+    "5m": 399,
+    "15m": 399,
+    "30m": 399,
+    "1H": 399,
+    "2H": 399,
+    "4H": 399,
+    "1D": 179
+  },
+  "uncomputed": [
+    "D1 周期 EMA200 未计算（Bitget XAUUSDT 日线历史仅 180 根，不足 200 根；D1 的 EMA20/60/120 及 M5–H4 全部四条均线均已正常计算）"
+  ],
+  "windows": {
+    "intraday": "日内有效窗：各周期最近 3 根已收盘 K 线（M5=15m / M15=45m / M30=1.5h / H1=3h），过期自动清空",
+    "swing": "波段有效窗：H2 近 4 根（8h）· H4 近 3 根（12h）· D1 近 2 根已收盘 K 线"
+  },
+  "states": {
+    "structure": {
+      "5m": {
+        "dir": "bear",
+        "label": "偏空",
+        "detail": "LH·LL",
+        "last_high": 3607.3,
+        "last_low": 3602.5
+      },
+      "15m": {
+        "dir": "bull",
+        "label": "偏多",
+        "detail": "HH·HL",
+        "last_high": 3614.1,
+        "last_low": 3602.5
+      },
+      "30m": {
+        "dir": "range",
+        "label": "震荡",
+        "detail": "HH·LL",
+        "last_high": 3612.2,
+        "last_low": 3582.8
+      },
+      "1H": {
+        "dir": "range",
+        "label": "震荡",
+        "detail": "LH·HL",
+        "last_high": 3621.2,
+        "last_low": 3582.8
+      },
+      "2H": {
+        "dir": "bear",
+        "label": "偏空",
+        "detail": "LH·LL",
+        "last_high": 3621.2,
+        "last_low": 3568.4
+      },
+      "4H": {
+        "dir": "range",
+        "label": "震荡",
+        "detail": "HH·LL",
+        "last_high": 3689.5,
+        "last_low": 3568.4
+      },
+      "1D": {
+        "dir": "range",
+        "label": "震荡",
+        "detail": "LH·HL",
+        "last_high": 3850.3,
+        "last_low": 3613.0
+      }
+    },
+    "ema_align": {
+      "5m": {
+        "dir": "bull",
+        "label": "多头排列",
+        "ema20": 3605.2,
+        "ema60": 3602.5,
+        "ema120": 3600.7
+      },
+      "15m": {
+        "dir": "mixed",
+        "label": "交错",
+        "ema20": 3602.6,
+        "ema60": 3600.2,
+        "ema120": 3603.1
+      },
+      "30m": {
+        "dir": "bear",
+        "label": "空头排列",
+        "ema20": 3600.5,
+        "ema60": 3602.9,
+        "ema120": 3614.1
+      },
+      "1H": {
+        "dir": "bear",
+        "label": "空头排列",
+        "ema20": 3600.9,
+        "ema60": 3614.3,
+        "ema120": 3632.4
+      },
+      "2H": {
+        "dir": "bear",
+        "label": "空头排列",
+        "ema20": 3607.2,
+        "ema60": 3632.4,
+        "ema120": 3655.5
+      },
+      "4H": {
+        "dir": "bear",
+        "label": "空头排列",
+        "ema20": 3623.2,
+        "ema60": 3657.0,
+        "ema120": 3681.7
+      },
+      "1D": {
+        "dir": "bear",
+        "label": "空头排列",
+        "ema20": 3678.5,
+        "ema60": 3797.0,
+        "ema120": 3929.3
+      }
+    },
+    "equal": {
+      "5m": [
+        {
+          "kind": "等低",
+          "price": 3602.5,
+          "time": "17:30"
+        }
+      ],
+      "15m": [
+        {
+          "kind": "等低",
+          "price": 3589.3,
+          "time": "14:30"
+        }
+      ],
+      "30m": [
+        {
+          "kind": "等低",
+          "price": 3582.3,
+          "time": "13:00"
+        }
+      ],
+      "1H": [],
+      "2H": [],
+      "4H": [],
+      "1D": [
+        {
+          "kind": "等高",
+          "price": 4149.4,
+          "time": "11-10"
+        }
+      ]
+    }
+  },
+  "fib_info": {
+    "5m": {
+      "leg": "up",
+      "swing_low": 3602.5,
+      "swing_high": 3607.3,
+      "levels": {
+        "0.382": 3605.5,
+        "0.5": 3604.9,
+        "0.618": 3604.3,
+        "0.786": 3603.5
+      },
+      "ote": [
+        3603.5,
+        3604.3
+      ]
+    },
+    "15m": {
+      "leg": "up",
+      "swing_low": 3602.5,
+      "swing_high": 3614.1,
+      "levels": {
+        "0.382": 3609.7,
+        "0.5": 3608.3,
+        "0.618": 3607.0,
+        "0.786": 3605.0
+      },
+      "ote": [
+        3605.0,
+        3607.0
+      ]
+    },
+    "30m": {
+      "leg": "down",
+      "swing_low": 3582.8,
+      "swing_high": 3612.2,
+      "levels": {
+        "0.382": 3594.0,
+        "0.5": 3597.5,
+        "0.618": 3600.9,
+        "0.786": 3605.9
+      },
+      "ote": [
+        3600.9,
+        3605.9
+      ]
+    },
+    "1H": {
+      "leg": "down",
+      "swing_low": 3582.8,
+      "swing_high": 3621.2,
+      "levels": {
+        "0.382": 3597.4,
+        "0.5": 3602.0,
+        "0.618": 3606.5,
+        "0.786": 3613.0
+      },
+      "ote": [
+        3606.5,
+        3613.0
+      ]
+    },
+    "2H": {
+      "leg": "up",
+      "swing_low": 3568.4,
+      "swing_high": 3621.2,
+      "levels": {
+        "0.382": 3601.1,
+        "0.5": 3594.8,
+        "0.618": 3588.6,
+        "0.786": 3579.7
+      },
+      "ote": [
+        3579.7,
+        3588.6
+      ]
+    },
+    "4H": {
+      "leg": "down",
+      "swing_low": 3568.4,
+      "swing_high": 3689.5,
+      "levels": {
+        "0.382": 3614.7,
+        "0.5": 3629.0,
+        "0.618": 3643.3,
+        "0.786": 3663.6
+      },
+      "ote": [
+        3643.3,
+        3663.6
+      ]
+    },
+    "1D": {
+      "leg": "down",
+      "swing_low": 3613.0,
+      "swing_high": 3850.3,
+      "levels": {
+        "0.382": 3703.6,
+        "0.5": 3731.6,
+        "0.618": 3759.6,
+        "0.786": 3799.5
+      },
+      "ote": [
+        3759.6,
+        3799.5
+      ]
+    }
+  },
+  "observations": {
+    "intraday": "日内（M5–H1）已触发 5 项条件，包括 扫上方流动性(M30/H1)、扫下方流动性(M15)、触及关键支撑/阻力(M5/M30/H1)；已见流动性扫荡，但尚未出现 CHoCH/BOS 结构确认；其中「扫上方流动性、扫下方流动性」出现跨周期共振。以上仅为客观条件记录，不构成进场指令。",
+    "swing": "波段（H2–D1）已触发 6 项条件，包括 扫下方流动性(D1)、下跌动能减弱(H2)、结构 BOS(D1)；其中「扫下方流动性、触及关键支撑/阻力」出现跨周期共振。以上仅为客观条件记录，不构成进场指令。"
+  },
+  "rows": [
+    {
+      "id": "sweep_up",
+      "name": "扫上方流动性",
+      "cat": "流动性",
+      "cells": {
+        "5m": null,
+        "15m": null,
+        "30m": {
+          "time": "17:00",
+          "price": 3612.2,
+          "tag": "前高"
+        },
+        "1H": {
+          "time": "17:00",
+          "price": 3612.2,
+          "tag": "前高"
+        },
+        "2H": null,
+        "4H": null,
+        "1D": null
+      },
+      "resonance": true,
+      "resonance_tfs": [
+        "M30",
+        "H1"
+      ]
+    },
+    {
+      "id": "sweep_down",
+      "name": "扫下方流动性",
+      "cat": "流动性",
+      "cells": {
+        "5m": null,
+        "15m": {
+          "time": "17:30",
+          "price": 3602.5,
+          "tag": "前低"
+        },
+        "30m": null,
+        "1H": null,
+        "2H": null,
+        "4H": null,
+        "1D": {
+          "time": "12-22",
+          "price": 3571.0,
+          "tag": "前低"
+        }
+      },
+      "resonance": true,
+      "resonance_tfs": [
+        "M15",
+        "D1"
+      ]
+    },
+    {
+      "id": "macd_bear_div",
+      "name": "MACD 顶背离",
+      "cat": "MACD",
+      "cells": {
+        "5m": null,
+        "15m": null,
+        "30m": null,
+        "1H": null,
+        "2H": null,
+        "4H": null,
+        "1D": null
+      },
+      "resonance": false,
+      "resonance_tfs": []
+    },
+    {
+      "id": "macd_bull_div",
+      "name": "MACD 底背离",
+      "cat": "MACD",
+      "cells": {
+        "5m": null,
+        "15m": null,
+        "30m": null,
+        "1H": null,
+        "2H": null,
+        "4H": null,
+        "1D": null
+      },
+      "resonance": false,
+      "resonance_tfs": []
+    },
+    {
+      "id": "mom_up_weak",
+      "name": "上涨动能减弱",
+      "cat": "MACD",
+      "cells": {
+        "5m": null,
+        "15m": null,
+        "30m": null,
+        "1H": null,
+        "2H": null,
+        "4H": null,
+        "1D": null
+      },
+      "resonance": false,
+      "resonance_tfs": []
+    },
+    {
+      "id": "mom_down_weak",
+      "name": "下跌动能减弱",
+      "cat": "MACD",
+      "cells": {
+        "5m": null,
+        "15m": null,
+        "30m": null,
+        "1H": null,
+        "2H": {
+        "2H": {
+          "time": "12-23 12:00",
+          "price": 3582.8,
+          "tag": "双抬高·非背离"
+        },
+        "4H": null,
+        "1D": null
+      },
+      "resonance": false,
+      "resonance_tfs": []
+    },
+    {
+      "id": "macd_zero",
+      "name": "MACD 回到零轴",
+      "cat": "MACD",
+      "cells": {
+        "5m": null,
+        "15m": null,
+        "30m": null,
+        "1H": null,
+        "2H": null,
+        "4H": null,
+        "1D": null
+      },
+      "resonance": false,
+      "resonance_tfs": []
+    },
+    {
+      "id": "macd_golden",
+      "name": "MACD 金叉",
+      "cat": "MACD",
+      "cells": {
+        "5m": null,
+        "15m": null,
+        "30m": null,
+        "1H": null,
+        "2H": null,
+        "4H": null,
+        "1D": null
+      },
+      "resonance": false,
+      "resonance_tfs": []
+    },
+    {
+      "id": "macd_death",
+      "name": "MACD 死叉",
+      "cat": "MACD",
+      "cells": {
+        "5m": null,
+        "15m": null,
+        "30m": null,
+        "1H": null,
+        "2H": null,
+        "4H": null,
+        "1D": null
+      },
+      "resonance": false,
+      "resonance_tfs": []
+    },
+    {
+      "id": "choch",
+      "name": "结构 CHoCH",
+      "cat": "结构",
+      "cells": {
+        "5m": null,
+        "15m": null,
+        "30m": null,
+        "1H": null,
+        "2H": null,
+        "4H": null,
+        "1D": null
+      },
+      "resonance": false,
+      "resonance_tfs": []
+    },
+    {
+      "id": "bos",
+      "name": "结构 BOS",
+      "cat": "结构",
+      "cells": {
+        "5m": null,
+        "15m": null,
+        "30m": null,
+        "1H": null,
+        "2H": null,
+        "4H": null,
+        "1D": {
+          "time": "12-22",
+          "price": 3613.0,
+          "tag": "BOS空"
+        }
+      },
+      "resonance": false,
+      "resonance_tfs": []
+    },
+    {
+      "id": "ob_fvg",
+      "name": "回踩 OB / FVG",
+      "cat": "SMC",
+      "cells": {
+        "5m": null,
+        "15m": null,
+        "30m": null,
+        "1H": null,
+        "2H": null,
+        "4H": null,
+        "1D": null
+      },
+      "resonance": false,
+      "resonance_tfs": []
+    },
+    {
+      "id": "sr_touch",
+      "name": "触及关键支撑/阻力",
+      "cat": "位置",
+      "cells": {
+        "5m": {
+          "time": "18:05",
+          "price": 3605.4,
+          "tag": "阻力"
+        },
+        "15m": null,
+        "30m": {
+          "time": "17:30",
+          "price": 3604.0,
+          "tag": "阻力"
+        },
+        "1H": {
+          "time": "17:00",
+          "price": 3604.0,
+          "tag": "阻力"
+        },
+        "2H": {
+          "time": "12-23 16:00",
+          "price": 3613.2,
+          "tag": "阻力"
+        },
+        "4H": {
+          "time": "12-23 12:00",
+          "price": 3613.0,
+          "tag": "上周低"
+        },
+        "1D": {
+          "time": "12-21",
+          "price": 3693.4,
+          "tag": "阻力"
+        }
+      },
+      "resonance": true,
+      "resonance_tfs": [
+        "M5",
+        "M30",
+        "H1",
+        "H2",
+        "H4",
+        "D1"
+      ]
+    },
+    {
+      "id": "ema_touch",
+      "name": "触及均线 EMA",
+      "cat": "位置",
+      "cells": {
+        "5m": {
+          "time": "18:05",
+          "price": 3605.2,
+          "tag": "EMA20"
+        },
+        "15m": {
+          "time": "17:45",
+          "price": 3603.1,
+          "tag": "EMA120+"
+        },
+        "30m": {
+          "time": "17:30",
+          "price": 3602.9,
+          "tag": "EMA60"
+        },
+        "1H": {
+          "time": "17:00",
+          "price": 3614.3,
+          "tag": "EMA60"
+        },
+        "2H": {
+          "time": "12-23 16:00",
+          "price": 3607.2,
+          "tag": "EMA20"
+        },
+        "4H": null,
+        "1D": {
+          "time": "12-21",
+          "price": 3686.5,
+          "tag": "EMA20"
+        }
+      },
+      "resonance": true,
+      "resonance_tfs": [
+        "M5",
+        "M15",
+        "M30",
+        "H1",
+        "H2",
+        "D1"
+      ]
+    },
+    {
+      "id": "fib_retrace",
+      "name": "斐波那契回撤",
+      "cat": "斐波那契",
+      "cells": {
+        "5m": {
+          "time": "18:05",
+          "price": 3605.5,
+          "tag": "0.382",
+          "ratio": 0.382,
+          "ote": false,
+          "leg": "up"
+        },
+        "15m": {
+          "time": "17:45",
+          "price": 3605.0,
+          "tag": "0.786 OTE",
+          "ratio": 0.786,
+          "ote": true,
+          "leg": "up"
+        },
+        "30m": {
+          "time": "17:30",
+          "price": 3605.9,
+          "tag": "0.786 OTE",
+          "ratio": 0.786,
+          "ote": true,
+          "leg": "down"
+        },
+        "1H": {
+          "time": "17:00",
+          "price": 3602.0,
+          "tag": "0.5",
+          "ratio": 0.5,
+          "ote": false,
+          "leg": "down"
+        },
+        "2H": {
+          "time": "12-23 16:00",
+          "price": 3601.1,
+          "tag": "0.382",
+          "ratio": 0.382,
+          "ote": false,
+          "leg": "up"
+        },
+        "4H": {
+          "time": "12-23 08:00",
+          "price": 3614.7,
+          "tag": "0.382",
+          "ratio": 0.382,
+          "ote": false,
+          "leg": "down"
+        },
+        "1D": null
+      },
+      "resonance": true,
+      "resonance_tfs": [
+        "M5",
+        "M15",
+        "M30",
+        "H1",
+        "H2",
+        "H4"
+      ]
+    },
+    {
+      "id": "vol_spike",
+      "name": "放量 (≥1.8x)",
+      "cat": "量能",
+      "cells": {
+        "5m": null,
+        "15m": null,
+        "30m": null,
+        "1H": null,
+        "2H": null,
+        "4H": null,
+        "1D": null
+      },
+      "resonance": false,
+      "resonance_tfs": []
+    }
+  ]
+}
