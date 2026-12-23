@@ -372,6 +372,596 @@
   </main>
 
   <script>
+/* Browser/Node port of gold/analyze_gold.py (+ additions). Rules copied 1:1 from the Python. */
+(function (root) {
+  "use strict";
+  const TF_META = {
+    "5m":  { label: "M5",  group: "intraday", window: 3 },
+    "15m": { label: "M15", group: "intraday", window: 3 },
+    "30m": { label: "M30", group: "intraday", window: 3 },
+    "1H":  { label: "H1",  group: "intraday", window: 3 },
+    "2H":  { label: "H2",  group: "swing",    window: 4 },
+    "4H":  { label: "H4",  group: "swing",    window: 3 },
+    "1D":  { label: "D1",  group: "swing",    window: 2 },
+  };
+  const CONDITIONS = [
+    { id: "sweep_up",      name: "扫上方流动性",     cat: "流动性" },
+    { id: "sweep_down",    name: "扫下方流动性",     cat: "流动性" },
+    { id: "macd_bear_div", name: "MACD 顶背离",      cat: "MACD" },
+    { id: "macd_bull_div", name: "MACD 底背离",      cat: "MACD" },
+    { id: "mom_up_weak",   name: "上涨动能减弱",     cat: "MACD" },
+    { id: "mom_down_weak", name: "下跌动能减弱",     cat: "MACD" },
+    { id: "macd_zero",     name: "MACD 回到零轴",    cat: "MACD" },
+    { id: "macd_golden",   name: "MACD 金叉",        cat: "MACD" },
+    { id: "macd_death",    name: "MACD 死叉",        cat: "MACD" },
+    { id: "choch",         name: "结构 CHoCH",       cat: "结构" },
+    { id: "bos",           name: "结构 BOS",         cat: "结构" },
+    { id: "ob_fvg",        name: "回踩 OB / FVG",    cat: "SMC" },
+    { id: "sr_touch",      name: "触及关键支撑/阻力", cat: "位置" },
+    { id: "ema_touch",     name: "触及均线 EMA",     cat: "位置" },
+    { id: "fib_retrace",   name: "斐波那契回撤",     cat: "斐波那契" },
+    { id: "vol_spike",     name: "放量 (≥1.8x)",     cat: "量能" },
+  ];
+  const TFS = ["5m", "15m", "30m", "1H", "2H", "4H", "1D"];
+  const isnan = (v) => v === undefined || v === null || Number.isNaN(v);
+
+  // Python round(): round-half-even on the exact binary value, via decimal expansion.
+  function pyRound(x, nd) {
+    if (isnan(x)) return x;
+    const neg = x < 0;
+    let s = Math.abs(x).toFixed(nd + 25);
+    const dot = s.indexOf(".");
+    const intPart = s.slice(0, dot);
+    const frac = s.slice(dot + 1);
+    const keep = frac.slice(0, nd);
+    const rest = frac.slice(nd);
+    let digits = (intPart + keep).split("").map(Number);
+    const first = rest.charCodeAt(0) - 48;
+    const restNonZero = /[1-9]/.test(rest.slice(1));
+    let roundUp = false;
+    if (first > 5) roundUp = true;
+    else if (first === 5) {
+      if (restNonZero) roundUp = true;
+      else {
+        const lastKept = digits.length ? digits[digits.length - 1] : 0;
+        roundUp = lastKept % 2 === 1;
+      }
+    }
+    if (roundUp) {
+      let i = digits.length - 1;
+      while (i >= 0) {
+        if (digits[i] === 9) { digits[i] = 0; i--; }
+        else { digits[i] += 1; break; }
+      }
+      if (i < 0) digits.unshift(1);
+    }
+    const str = digits.join("");
+    const ip = str.slice(0, str.length - nd) || "0";
+    const fp = nd ? str.slice(str.length - nd) : "";
+    let v = Number(nd ? ip + "." + fp : ip);
+    return neg ? -v : v;
+  }
+  function fixed(x, nd) { // Python format f"{x:.nf}"
+    const r = pyRound(x, nd);
+    return r.toFixed(nd);
+  }
+
+  function pad(n) { return String(n).padStart(2, "0"); }
+  function fmtTime(ts, tf) {
+    const d = new Date(ts + 8 * 3600 * 1000);
+    const MM = pad(d.getUTCMonth() + 1), DD = pad(d.getUTCDate());
+    const HH = pad(d.getUTCHours()), mm = pad(d.getUTCMinutes());
+    if (["5m", "15m", "30m", "1H"].includes(tf)) return HH + ":" + mm;
+    if (["2H", "4H"].includes(tf)) return MM + "-" + DD + " " + HH + ":" + mm;
+    return MM + "-" + DD;
+  }
+
+  function ewm(arr, span) {
+    const alpha = 2 / (span + 1);
+    const out = new Array(arr.length);
+    let prev = NaN;
+    for (let i = 0; i < arr.length; i++) {
+      const x = arr[i];
+      if (isnan(prev)) prev = x;
+      else prev = (1 - alpha) * prev + alpha * x;
+      out[i] = prev;
+    }
+    return out;
+  }
+  // pandas rolling(w).mean(): NaN in window -> NaN
+  function rollingMean(arr, w) {
+    const out = new Array(arr.length).fill(NaN);
+    for (let i = w - 1; i < arr.length; i++) {
+      let s = 0, bad = false;
+      for (let j = i - w + 1; j <= i; j++) { if (isnan(arr[j])) { bad = true; break; } s += arr[j]; }
+      out[i] = bad ? NaN : s / w;
+    }
+    return out;
+  }
+  function maxOf(arr, a, b) { // slice [a,b) ; empty -> NaN (pandas)
+    a = Math.max(0, a);
+    let m = NaN;
+    for (let i = a; i < b; i++) if (isnan(m) || arr[i] > m) m = arr[i];
+    return m;
+  }
+  function minOf(arr, a, b) {
+    a = Math.max(0, a);
+    let m = NaN;
+    for (let i = a; i < b; i++) if (isnan(m) || arr[i] < m) m = arr[i];
+    return m;
+  }
+
+  function calcIndicators(df) {
+    const n = df.ts.length;
+    const tr = new Array(n);
+    for (let i = 0; i < n; i++) {
+      const a = df.high[i] - df.low[i];
+      if (i === 0) { tr[i] = a; continue; }
+      const b = Math.abs(df.high[i] - df.close[i - 1]);
+      const c = Math.abs(df.low[i] - df.close[i - 1]);
+      tr[i] = Math.max(a, b, c);
+    }
+    df.atr14 = rollingMean(tr, 14);
+    const ema12 = ewm(df.close, 12), ema26 = ewm(df.close, 26);
+    df.dif = ema12.map((v, i) => v - ema26[i]);
+    df.dea = ewm(df.dif, 9);
+    df.hist = df.dif.map((v, i) => v - df.dea[i]);
+    for (const k of [20, 60, 120, 200]) {
+      df["ema" + k] = n >= k ? ewm(df.close, k) : new Array(n).fill(NaN);
+    }
+    const shifted = [NaN].concat(df.vol.slice(0, n - 1));
+    df.vol_sma20 = rollingMean(shifted, 20);
+    return df;
+  }
+
+  function fractalPivots(df, left, right) {
+    const H = df.high, L = df.low, n = H.length;
+    const ph = [], pl = [];
+    for (let i = left; i < n - right; i++) {
+      const h = H[i], l = L[i];
+      if (h > maxOf(H, i - left, i) && h >= maxOf(H, i + 1, i + right + 1)) ph.push(i);
+      if (l < minOf(L, i - left, i) && l <= minOf(L, i + 1, i + right + 1)) pl.push(i);
+    }
+    return [ph, pl];
+  }
+
+  function evaluateTf(dfClosed, tf, ref) {
+    const df = calcIndicators(cloneDf(dfClosed));
+    const n = df.ts.length;
+    const win = TF_META[tf].window;
+    const winStart = Math.max(0, n - win);
+    const res = {};
+    for (const c of CONDITIONS) res[c.id] = null;
+    const hit = (ts, price, tag) => ({ time: fmtTime(ts, tf), price: pyRound(price, 1), tag: tag || "" });
+    const [ph2, pl2] = fractalPivots(df, 2, 2);
+    const [ph3, pl3] = fractalPivots(df, 3, 3);
+
+    for (let i = n - 1; i >= winStart; i--) {
+      const ts = df.ts[i];
+      if (res.sweep_up === null) {
+        const cand = [];
+        for (const p of ph2) {
+          if (i - 80 <= p && p <= i - 4) {
+            const lvl = df.high[p];
+            if (maxOf(df.high, p + 1, i) < lvl) cand.push([lvl, "前高"]);
+          }
+        }
+        if (tf !== "1D") {
+          if (ref.pdh) cand.push([ref.pdh, "前日高"]);
+          if (ref.pwh) cand.push([ref.pwh, "上周高"]);
+        }
+        const sorted = stableSort(cand, (a, b) => b[0] - a[0]);
+        for (const [lvl, lbl] of sorted) {
+          if (df.high[i] > lvl && df.close[i] < lvl) { res.sweep_up = hit(ts, lvl, lbl); break; }
+        }
+      }
+      if (res.sweep_down === null) {
+        const cand = [];
+        for (const p of pl2) {
+          if (i - 80 <= p && p <= i - 4) {
+            const lvl = df.low[p];
+            if (minOf(df.low, p + 1, i) > lvl) cand.push([lvl, "前低"]);
+          }
+        }
+        if (tf !== "1D") {
+          if (ref.pdl) cand.push([ref.pdl, "前日低"]);
+          if (ref.pwl) cand.push([ref.pwl, "上周低"]);
+        }
+        const sorted = stableSort(cand, (a, b) => a[0] - b[0]);
+        for (const [lvl, lbl] of sorted) {
+          if (df.low[i] < lvl && df.close[i] > lvl) { res.sweep_down = hit(ts, lvl, lbl); break; }
+        }
+      }
+    }
+
+    if (ph2.length >= 2) {
+      const p2 = ph2[ph2.length - 1];
+      if (p2 + 2 >= winStart) {
+        const priors = ph2.slice(0, -1).filter((p) => 4 <= p2 - p && p2 - p <= 60);
+        if (priors.length) {
+          const p1 = priors[priors.length - 1];
+          const h1 = df.high[p1], h2 = df.high[p2];
+          const m1 = maxOf(df.dif, p1 - 1, p1 + 2), m2 = maxOf(df.dif, p2 - 1, p2 + 2);
+          const ts = df.ts[p2];
+          if (h2 > h1 && m2 < m1 && m1 > 0) res.macd_bear_div = hit(ts, h2, "价新高/MACD低");
+          else if (h2 < h1 && m2 < m1 && m1 > 0) res.mom_up_weak = hit(ts, h2, "双低点衰减");
+        }
+      }
+    }
+    if (pl2.length >= 2) {
+      const p2 = pl2[pl2.length - 1];
+      if (p2 + 2 >= winStart) {
+        const priors = pl2.slice(0, -1).filter((p) => 4 <= p2 - p && p2 - p <= 60);
+        if (priors.length) {
+          const p1 = priors[priors.length - 1];
+          const l1 = df.low[p1], l2 = df.low[p2];
+          const m1 = minOf(df.dif, p1 - 1, p1 + 2), m2 = minOf(df.dif, p2 - 1, p2 + 2);
+          const ts = df.ts[p2];
+          if (l2 < l1 && m2 > m1 && m1 < 0) res.macd_bull_div = hit(ts, l2, "价新低/MACD高");
+          else if (l2 > l1 && m2 > m1 && m1 < 0) res.mom_down_weak = hit(ts, l2, "双抬高·非背离");
+        }
+      }
+    }
+
+    for (let i = n - 1; i >= Math.max(1, winStart); i--) {
+      const dNow = df.dif[i], dPrev = df.dif[i - 1];
+      const eNow = df.dea[i], ePrev = df.dea[i - 1];
+      const atr = !isnan(df.atr14[i]) ? df.atr14[i] : 1.0;
+      const ts = df.ts[i], px = df.close[i];
+      if (res.macd_zero === null) {
+        const absSlice = df.dif.slice(Math.max(0, i - 15), i).map(Math.abs);
+        const priorFar = absSlice.length ? Math.max(...absSlice) : NaN;
+        const crossedZero = (dPrev <= 0 && 0 < dNow) || (dPrev >= 0 && 0 > dNow);
+        const nearZero = Math.abs(dNow) <= 0.08 * atr && Math.abs(dPrev) > 0.08 * atr;
+        if ((crossedZero || nearZero) && priorFar > 0.25 * atr) {
+          res.macd_zero = hit(ts, px, dNow >= 0 ? "上穿0轴" : crossedZero ? "下穿0轴" : "贴近0轴");
+        }
+      }
+      if (res.macd_golden === null && dPrev <= ePrev && dNow > eNow) res.macd_golden = hit(ts, px, dNow > 0 ? "0轴上" : "0轴下");
+      if (res.macd_death === null && dPrev >= ePrev && dNow < eNow) res.macd_death = hit(ts, px, dNow > 0 ? "0轴上" : "0轴下");
+    }
+
+    let trend = 0, lastSh = null, lastSl = null;
+    const ph3s = new Set(ph3), pl3s = new Set(pl3);
+    for (let i = 6; i < n; i++) {
+      if (ph3s.has(i - 3)) lastSh = df.high[i - 3];
+      if (pl3s.has(i - 3)) lastSl = df.low[i - 3];
+      const c = df.close[i], ts = df.ts[i];
+      if (lastSh !== null && c > lastSh) {
+        const ev = trend === -1 ? "choch" : "bos";
+        if (i >= winStart) res[ev] = hit(ts, lastSh, (ev === "choch" ? "CHoCH" : "BOS") + "多");
+        trend = 1; lastSh = null;
+      } else if (lastSl !== null && c < lastSl) {
+        const ev = trend === 1 ? "choch" : "bos";
+        if (i >= winStart) res[ev] = hit(ts, lastSl, (ev === "choch" ? "CHoCH" : "BOS") + "空");
+        trend = -1; lastSl = null;
+      }
+    }
+
+    const zones = [];
+    const scanLo = Math.max(2, n - 60);
+    for (let j = scanLo; j < Math.max(scanLo, winStart); j++) {
+      if (df.high[j - 2] < df.low[j]) {
+        const zLo = df.high[j - 2], zHi = df.low[j];
+        const atr = !isnan(df.atr14[j]) ? df.atr14[j] : 1.0;
+        if (zHi - zLo >= 0.15 * atr) {
+          if (j + 1 >= winStart || minOf(df.low, j + 1, winStart) > zHi) zones.push(["FVG多", zLo, zHi]);
+        }
+      }
+      if (df.low[j - 2] > df.high[j]) {
+        const zLo = df.high[j], zHi = df.low[j - 2];
+        const atr = !isnan(df.atr14[j]) ? df.atr14[j] : 1.0;
+        if (zHi - zLo >= 0.15 * atr) {
+          if (j + 1 >= winStart || maxOf(df.high, j + 1, winStart) < zLo) zones.push(["FVG空", zLo, zHi]);
+        }
+      }
+      const atr = !isnan(df.atr14[j]) ? df.atr14[j] : 1.0;
+      const body = df.close[j] - df.open[j];
+      const prevBody = df.close[j - 1] - df.open[j - 1];
+      if (body > 1.5 * atr && prevBody < 0) {
+        const zLo = df.low[j - 1], zHi = df.open[j - 1];
+        if (j + 1 >= winStart || minOf(df.low, j + 1, winStart) > zHi) zones.push(["OB多", zLo, zHi]);
+      } else if (body < -1.5 * atr && prevBody > 0) {
+        const zLo = df.open[j - 1], zHi = df.high[j - 1];
+        if (j + 1 >= winStart || maxOf(df.high, j + 1, winStart) < zLo) zones.push(["OB空", zLo, zHi]);
+      }
+    }
+    for (let i = n - 1; i >= winStart; i--) {
+      const loI = df.low[i], hiI = df.high[i], ts = df.ts[i];
+      for (let k = zones.length - 1; k >= 0; k--) {
+        const [lbl, zLo, zHi] = zones[k];
+        if (loI <= zHi && hiI >= zLo) { res.ob_fvg = hit(ts, (zLo + zHi) / 2.0, lbl); break; }
+      }
+      if (res.ob_fvg !== null) break;
+    }
+
+    const atrLast = !isnan(df.atr14[n - 1]) ? df.atr14[n - 1] : 2.0;
+    const sr = [];
+    let piv = ph2.filter((p) => Math.max(0, n - 150) <= p && p < winStart).map((p) => df.high[p]);
+    piv = piv.concat(pl2.filter((p) => Math.max(0, n - 150) <= p && p < winStart).map((p) => df.low[p]));
+    piv.sort((a, b) => a - b);
+    const clusters = [];
+    for (const v of piv) {
+      if (clusters.length && Math.abs(v - clusters[clusters.length - 1][clusters[clusters.length - 1].length - 1]) <= 0.35 * atrLast) clusters[clusters.length - 1].push(v);
+      else clusters.push([v]);
+    }
+    for (const cl of clusters) {
+      if (cl.length >= 2) {
+        let s = 0; for (const v of cl) s += v; // np.mean pairwise differs only at ulp level
+        sr.push([s / cl.length, "关键位(" + cl.length + "触)"]);
+      }
+    }
+    if (tf !== "1D") {
+      for (const [k, lbl] of [["pdh", "前日高"], ["pdl", "前日低"], ["pwh", "上周高"], ["pwl", "上周低"]]) {
+        if (ref[k]) sr.push([ref[k], lbl]);
+      }
+    }
+    const tolSr = 0.20 * atrLast;
+    for (let i = n - 1; i >= winStart; i--) {
+      const loI = df.low[i], hiI = df.high[i], clI = df.close[i], ts = df.ts[i];
+      for (const [lvl, lbl] of sr) {
+        if ((loI - tolSr) <= lvl && lvl <= (hiI + tolSr)) {
+          const side = clI >= lvl ? "支撑" : "阻力";
+          const tag = (lbl.startsWith("前日") || lbl.startsWith("上周")) ? lbl : side;
+          res.sr_touch = hit(ts, lvl, tag);
+          break;
+        }
+      }
+      if (res.sr_touch !== null) break;
+    }
+
+    for (let i = n - 1; i >= winStart; i--) {
+      const loI = df.low[i], hiI = df.high[i];
+      const atr = !isnan(df.atr14[i]) ? df.atr14[i] : atrLast;
+      const tol = 0.10 * atr, ts = df.ts[i];
+      const touched = [];
+      for (const k of [200, 120, 60, 20]) {
+        const val = df["ema" + k][i];
+        if (!isnan(val) && (loI - tol) <= val && val <= (hiI + tol)) touched.push([k, val]);
+      }
+      if (touched.length) {
+        const [topN, topVal] = touched[0];
+        res.ema_touch = hit(ts, topVal, touched.length === 1 ? "EMA" + topN : "EMA" + topN + "+");
+        break;
+      }
+    }
+
+    for (let i = n - 1; i >= winStart; i--) {
+      const v = df.vol[i], vAvg = df.vol_sma20[i];
+      if (!isnan(vAvg) && vAvg > 0 && v >= 1.8 * vAvg) {
+        res.vol_spike = hit(df.ts[i], df.close[i], fixed(v / vAvg, 1) + "x");
+        break;
+      }
+    }
+    return res;
+  }
+
+  function stableSort(arr, cmp) {
+    return arr.map((v, i) => [v, i]).sort((a, b) => cmp(a[0], b[0]) || a[1] - b[1]).map((x) => x[0]);
+  }
+  function cloneDf(df) {
+    const o = {};
+    for (const k of ["ts", "open", "high", "low", "close", "vol"]) o[k] = df[k].slice();
+    return o;
+  }
+
+  function alternatingPivots(df, ph, pl) {
+    let pts = ph.map((p) => [p, "H", df.high[p]]).concat(pl.map((p) => [p, "L", df.low[p]]));
+    pts = stableSort(pts, (a, b) => (a[0] - b[0]) || ((a[1] === "H" ? 0 : 1) - (b[1] === "H" ? 0 : 1)));
+    const seq = [];
+    for (const p of pts) {
+      if (seq.length && seq[seq.length - 1][0] === p[0]) continue;
+      if (seq.length && seq[seq.length - 1][1] === p[1]) {
+        const last = seq[seq.length - 1];
+        if ((p[1] === "H" && p[2] >= last[2]) || (p[1] === "L" && p[2] <= last[2])) seq[seq.length - 1] = p;
+        continue;
+      }
+      seq.push(p);
+    }
+    return seq;
+  }
+
+  function computeAdditions(dfClosed, tf) {
+    const df = calcIndicators(cloneDf(dfClosed));
+    const n = df.ts.length;
+    const win = TF_META[tf].window;
+    const winStart = Math.max(0, n - win);
+    const atr = !isnan(df.atr14[n - 1]) ? df.atr14[n - 1] : 2.0;
+    const [ph3, pl3] = fractalPivots(df, 3, 3);
+    const seq = alternatingPivots(df, ph3, pl3);
+
+    const hs = seq.filter((p) => p[1] === "H"), ls = seq.filter((p) => p[1] === "L");
+    let structure = { dir: "unknown", label: "数据不足", detail: "" };
+    if (hs.length >= 2 && ls.length >= 2) {
+      const hh = hs[hs.length - 1][2] > hs[hs.length - 2][2];
+      const hl = ls[ls.length - 1][2] > ls[ls.length - 2][2];
+      if (hh && hl) structure = { dir: "bull", label: "偏多", detail: "HH·HL" };
+      else if (!hh && !hl) structure = { dir: "bear", label: "偏空", detail: "LH·LL" };
+      else structure = { dir: "range", label: "震荡", detail: (hh ? "HH" : "LH") + "·" + (hl ? "HL" : "LL") };
+      structure.last_high = pyRound(hs[hs.length - 1][2], 1);
+      structure.last_low = pyRound(ls[ls.length - 1][2], 1);
+    }
+
+    const e20 = df.ema20[n - 1], e60 = df.ema60[n - 1], e120 = df.ema120[n - 1];
+    let emaAlign;
+    if ([e20, e60, e120].some(isnan)) emaAlign = { dir: "unknown", label: "未计算" };
+    else if (e20 > e60 && e60 > e120) emaAlign = { dir: "bull", label: "多头排列" };
+    else if (e20 < e60 && e60 < e120) emaAlign = { dir: "bear", label: "空头排列" };
+    else emaAlign = { dir: "mixed", label: "交错" };
+    if (emaAlign.dir !== "unknown") Object.assign(emaAlign, { ema20: pyRound(e20, 1), ema60: pyRound(e60, 1), ema120: pyRound(e120, 1) });
+
+    let fib = null, fibInfo = null;
+    if (seq.length >= 2) {
+      const a = seq[seq.length - 2], b = seq[seq.length - 1];
+      let leg = null, lo = null, hi = null;
+      if (a[1] === "L" && b[1] === "H") { leg = "up"; lo = a[2]; hi = b[2]; }
+      else if (a[1] === "H" && b[1] === "L") { leg = "down"; hi = a[2]; lo = b[2]; }
+      if (leg && hi > lo) {
+        const rng = hi - lo;
+        const ratios = [0.382, 0.5, 0.618, 0.786];
+        const levels = {};
+        for (const r of ratios) levels[r] = leg === "up" ? hi - r * rng : lo + r * rng;
+        const oteA = leg === "up" ? hi - 0.618 * rng : lo + 0.618 * rng;
+        const oteB = leg === "up" ? hi - 0.786 * rng : lo + 0.786 * rng;
+        const oteLo = Math.min(oteA, oteB), oteHi = Math.max(oteA, oteB);
+        const lv = {};
+        for (const r of ratios) lv[String(r)] = pyRound(levels[r], 1);
+        fibInfo = { leg, swing_low: pyRound(lo, 1), swing_high: pyRound(hi, 1), levels: lv, ote: [pyRound(oteLo, 1), pyRound(oteHi, 1)] };
+        const tol = 0.10 * atr;
+        for (let i = n - 1; i >= winStart; i--) {
+          const loI = df.low[i], hiI = df.high[i], clI = df.close[i];
+          const touched = ratios.filter((r) => (loI - tol) <= levels[r] && levels[r] <= (hiI + tol)).map((r) => [r, levels[r]]);
+          if (!touched.length) continue;
+          let best = touched[0];
+          for (const t of touched) if (Math.abs(t[1] - clI) < Math.abs(best[1] - clI)) best = t;
+          const [r, v] = best;
+          const inOte = r === 0.618 || r === 0.786 || ((oteLo - tol) <= clI && clI <= (oteHi + tol));
+          const tag = (r === 0.5 ? "0.5" : fixed(r, 3)) + (inOte ? " OTE" : "");
+          fib = { time: fmtTime(df.ts[i], tf), price: pyRound(v, 1), tag, ratio: r, ote: Boolean(inOte || r === 0.618 || r === 0.786), leg };
+          break;
+        }
+      }
+    }
+
+    const eqTol = 0.12 * atr, lookback = 120;
+    function unsweptEqual(pivIdx, col, isHigh) {
+      const piv = pivIdx.filter((p) => p >= n - lookback);
+      let best = null;
+      for (let x = 0; x < piv.length; x++) {
+        for (let y = x + 1; y < piv.length; y++) {
+          const p1 = piv[x], p2 = piv[y];
+          if (p2 - p1 < 3) continue;
+          const v1 = df[col][p1], v2 = df[col][p2];
+          if (Math.abs(v1 - v2) > eqTol) continue;
+          const lvl = isHigh ? Math.max(v1, v2) : Math.min(v1, v2);
+          if (p2 + 1 < n) {
+            if (isHigh && maxOf(df[col], p2 + 1, n) > lvl) continue;
+            if (!isHigh && minOf(df[col], p2 + 1, n) < lvl) continue;
+          }
+          if (best === null || p2 > best[0]) best = [p2, lvl, p1];
+        }
+      }
+      return best;
+    }
+    const eq = [];
+    const eh = unsweptEqual(ph3, "high", true), el = unsweptEqual(pl3, "low", false);
+    if (eh) eq.push({ kind: "等高", price: pyRound(eh[1], 1), time: fmtTime(df.ts[eh[0]], tf) });
+    if (el) eq.push({ kind: "等低", price: pyRound(el[1], 1), time: fmtTime(df.ts[el[0]], tf) });
+    return { structure, ema_align: emaAlign, fib, fib_info: fibInfo, equal: eq };
+  }
+
+  function buildObservation(group, rows, order) {
+    const hits = [], resNames = [];
+    for (const r of rows) {
+      const tfsHit = order.filter((tf) => r.cells[tf]).map((tf) => TF_META[tf].label);
+      if (tfsHit.length) {
+        hits.push([r.id, r.name, tfsHit]);
+        if (r.resonance) resNames.push(r.name);
+      }
+    }
+    const scope = group === "intraday" ? "日内（M5–H1）" : "波段（H2–D1）";
+    if (!hits.length) return scope + "当前有效窗口内暂无条件触发，盘面处于观察状态。";
+    const ids = new Set(hits.map((h) => h[0]));
+    const hasSweep = ids.has("sweep_up") || ids.has("sweep_down");
+    const hasStruct = ids.has("choch") || ids.has("bos");
+    const parts = [];
+    parts.push(scope + "已触发 " + hits.length + " 项条件，包括 " + hits.slice(0, 3).map((h) => h[1] + "(" + h[2].join("/") + ")").join("、"));
+    if (hasSweep && !hasStruct) parts.push("已见流动性扫荡，但尚未出现 CHoCH/BOS 结构确认");
+    else if (!hasSweep && hasStruct) parts.push("已有结构变化，但未伴随近期流动性扫荡");
+    else if (!hasSweep && !hasStruct) parts.push("暂未见流动性扫荡与结构确认");
+    if (resNames.length) parts.push("其中「" + resNames.slice(0, 2).join("、") + "」出现跨周期共振");
+    return parts.join("；") + "。以上仅为客观条件记录，不构成进场指令。";
+  }
+
+  function rowsToDf(rows) {
+    const m = new Map();
+    for (const r of rows) m.set(Number(r[0]), r);
+    const keys = Array.from(m.keys()).sort((a, b) => a - b);
+    const df = { ts: [], open: [], high: [], low: [], close: [], vol: [] };
+    for (const k of keys) {
+      const r = m.get(k);
+      df.ts.push(k);
+      df.open.push(Number(r[1])); df.high.push(Number(r[2])); df.low.push(Number(r[3]));
+      df.close.push(Number(r[4])); df.vol.push(Number(r[5]));
+    }
+    return df;
+  }
+
+  /**
+   * raw: {tf: array of Bitget rows}; priceNow: displayed price; basis: amount subtracted from OHLC.
+   */
+  function compute(raw, opts) {
+    const basis = opts.basis || 0;
+    const nowMs = opts.nowMs || Date.now();
+    const closed = {};
+    for (const tf of TFS) {
+      const df = rowsToDf(raw[tf]);
+      const c = { ts: [], open: [], high: [], low: [], close: [], vol: [] };
+      for (let i = 0; i < df.ts.length - 1; i++) {
+        c.ts.push(df.ts[i]);
+        for (const k of ["open", "high", "low", "close"]) c[k].push(df[k][i] - basis);
+        c.vol.push(df.vol[i]);
+      }
+      closed[tf] = c;
+      raw[tf + "_open_last"] = df.open[df.open.length - 1];
+    }
+    const d1 = closed["1D"];
+    const ref = {};
+    if (d1.ts.length >= 2) {
+      ref.pdh = pyRound(d1.high[d1.high.length - 1], 2);
+      ref.pdl = pyRound(d1.low[d1.low.length - 1], 2);
+    }
+    if (d1.ts.length >= 7) {
+      const nD = d1.ts.length;
+      ref.pwh = pyRound(Math.max(...d1.high.slice(nD - 7, nD - 2)), 2);
+      ref.pwl = pyRound(Math.min(...d1.low.slice(nD - 7, nD - 2)), 2);
+    }
+    const tfRes = {}, tfAdd = {};
+    for (const tf of TFS) {
+      tfRes[tf] = evaluateTf(closed[tf], tf, ref);
+      tfAdd[tf] = computeAdditions(closed[tf], tf);
+      tfRes[tf].fib_retrace = tfAdd[tf].fib;
+    }
+    const rows = CONDITIONS.map((cond) => {
+      const cells = {};
+      for (const tf of TFS) cells[tf] = tfRes[tf][cond.id];
+      const hitTfs = TFS.filter((tf) => cells[tf] !== null && cells[tf] !== undefined);
+      const resonance = hitTfs.length >= 2;
+      return { id: cond.id, name: cond.name, cat: cond.cat, cells, resonance, resonance_tfs: resonance ? hitTfs.map((tf) => TF_META[tf].label) : [] };
+    });
+    const pick = (o, key) => { const r = {}; for (const tf of TFS) r[tf] = o[tf][key]; return r; };
+    const bars = {}; for (const tf of TFS) bars[tf] = closed[tf].ts.length;
+    const todayOpen = raw["1D_open_last"] - basis;
+    const chgPts = pyRound(opts.priceNow - todayOpen, 2);
+    const chgPct = todayOpen ? pyRound((chgPts / todayOpen) * 100, 2) : 0;
+    const d = new Date(nowMs + 8 * 3600 * 1000);
+    const Y = d.getUTCFullYear(), MM = pad(d.getUTCMonth() + 1), DD = pad(d.getUTCDate()), HH = pad(d.getUTCHours()), mm = pad(d.getUTCMinutes()), ss = pad(d.getUTCSeconds());
+    return {
+      updated_myt: Y + "-" + MM + "-" + DD + " " + HH + ":" + mm + ":" + ss + " MYT",
+      updated_short: MM + "-" + DD + " " + HH + ":" + mm + " MYT",
+      updated_ms: nowMs,
+      fresh: true,
+      age_sec: 0,
+      price: Object.assign({ display: opts.priceNow, chg_pts: chgPts, chg_pct: chgPct }, opts.priceExtra || {}),
+      ref_levels: ref,
+      bars_count: bars,
+      uncomputed: bars["1D"] < 200 ? ["D1 周期 EMA200 未计算（日线历史不足 200 根）"] : [],
+      windows: {
+        intraday: "日内有效窗：各周期最近 3 根已收盘 K 线（M5=15m / M15=45m / M30=1.5h / H1=3h），过期自动清空",
+        swing: "波段有效窗：H2 近 4 根（8h）· H4 近 3 根（12h）· D1 近 2 根已收盘 K 线",
+      },
+      states: { structure: pick(tfAdd, "structure"), ema_align: pick(tfAdd, "ema_align"), equal: pick(tfAdd, "equal") },
+      fib_info: pick(tfAdd, "fib_info"),
+      observations: { intraday: buildObservation("intraday", rows, ["5m", "15m", "30m", "1H"]), swing: buildObservation("swing", rows, ["2H", "4H", "1D"]) },
+      rows,
+    };
+  }
+
+  root.GoldEngine = { compute, pyRound, TFS, CONDITIONS };
+  if (typeof module !== "undefined" && module.exports) module.exports = root.GoldEngine;
+})(typeof window !== "undefined" ? window : globalThis);
+  </script>
+  <script>
     window.__DATA__ = null;
 
     const TAB_TFS = {
@@ -531,10 +1121,118 @@
       applyFreshness();
       renderAll();
     }
-    applyFreshness();
+    // ---- 实时：浏览器直接拉 Bitget 公共行情并按原 Python 规则重算 ----
+    const REFRESH_MS = 30 * 1000;
+    const STALE_MS = 100 * 1000;
+    const BG = "https://api.bitget.com/api/v2/mix/market/";
+    let LIVE_OK_MS = 0;      // 最近一次实时重算成功的时间
+    let LAST_ERR = "";
+    let BUSY = false;
+    let SNAPSHOT = DATA;     // 页面内嵌的旧快照（服务器生成，Swissquote 口径）
+
+    async function getJson(url) {
+      const ctl = typeof AbortController !== "undefined" ? new AbortController() : null;
+      const timer = ctl ? setTimeout(() => ctl.abort(), 15000) : null;
+      try {
+        const r = await fetch(url + (url.includes("?") ? "&" : "?") + "_t=" + Date.now(), { cache: "no-store", signal: ctl ? ctl.signal : undefined });
+        if (!r.ok) throw new Error("HTTP " + r.status);
+        const j = await r.json();
+        if (j.code && j.code !== "00000") throw new Error("Bitget " + j.code);
+        return j;
+      } finally { if (timer) clearTimeout(timer); }
+    }
+
+    // 与 analyze_gold.py fetch_bitget_candles 相同：先取 200 根，不足 260 根再往前补历史
+    async function fetchCandles(tf) {
+      const q = "symbol=XAUUSDT&productType=USDT-FUTURES&granularity=" + tf;
+      const j = await getJson(BG + "candles?" + q + "&limit=200");
+      const rows = j.data || [];
+      const m = new Map();
+      for (const r of rows) m.set(Number(r[0]), r);
+      if (m.size < 260 && rows.length) {
+        const oldest = Math.min(...m.keys());
+        const j2 = await getJson(BG + "history-candles?" + q + "&endTime=" + oldest + "&limit=200");
+        for (const r of (j2.data || [])) m.set(Number(r[0]), r);
+      }
+      if (m.size < 30) throw new Error(tf + " K线太少");
+      return Array.from(m.keys()).sort((a, b) => a - b).map((k) => m.get(k));
+    }
+
+    function mytClock(ms, withSec) {
+      const d = new Date(ms + 8 * 3600 * 1000);
+      const p = (n) => String(n).padStart(2, "0");
+      return p(d.getUTCMonth() + 1) + "-" + p(d.getUTCDate()) + " " + p(d.getUTCHours()) + ":" + p(d.getUTCMinutes()) + (withSec ? ":" + p(d.getUTCSeconds()) : "");
+    }
+
+    async function refreshLive() {
+      if (BUSY) return;
+      BUSY = true;
+      try {
+        const tfs = GoldEngine.TFS;
+        const [tickerJ, ...lists] = await Promise.all([
+          getJson(BG + "ticker?symbol=XAUUSDT&productType=USDT-FUTURES"),
+          ...tfs.map((tf) => fetchCandles(tf)),
+        ]);
+        const raw = {};
+        tfs.forEach((tf, i) => { raw[tf] = lists[i]; });
+        const tk = (tickerJ.data || [])[0];
+        const last = Number(tk && tk.lastPr);
+        if (!isFinite(last) || last <= 0) throw new Error("没有最新价");
+        const nowMs = Date.now();
+        const basis = 0; // 浏览器拿不到 Swissquote（无跨域许可），直接用 Bitget 价格
+        const out = GoldEngine.compute(raw, {
+          basis, priceNow: last, nowMs,
+          priceExtra: {
+            bitget_raw: last,
+            basis: 0,
+            caliber_badge: "Bitget XAUUSDT 永续",
+            source_note: "实时：浏览器每 30 秒直接读取 Bitget XAUUSDT 永续公共行情并重算。价格与 K 线都是 Bitget 永续口径，未对齐 Swissquote 现货；与 Swissquote 现货、XM GOLD# 可能差几个点。",
+          },
+        });
+        out.live = true;
+        DATA = out;
+        LIVE_OK_MS = nowMs;
+        LAST_ERR = "";
+      } catch (e) {
+        LAST_ERR = (e && e.message) ? e.message : String(e);
+      } finally {
+        BUSY = false;
+        renderAll();
+      }
+    }
+
+    function renderStatus() {
+      const freshEl = document.getElementById("fresh-pill");
+      const timeEl = document.getElementById("updated-time");
+      if (DATA && DATA.live) {
+        const age = Date.now() - LIVE_OK_MS;
+        timeEl.textContent = "更新 " + mytClock(DATA.updated_ms, true) + " (UTC+8)";
+        if (!LAST_ERR && age <= STALE_MS) {
+          freshEl.textContent = "● 实时 · 每30秒";
+          freshEl.className = "live-status";
+        } else {
+          freshEl.textContent = "○ 不是最新 · 刷新失败";
+          freshEl.className = "live-status stale";
+        }
+      } else {
+        timeEl.textContent = (DATA ? DATA.updated_short : "--") + " (UTC+8)";
+        freshEl.textContent = LAST_ERR ? "○ 不是最新 · 旧快照" : "○ 旧快照 · 正在获取实时";
+        freshEl.className = "live-status stale";
+      }
+    }
+
+    const _renderHeaderOrig = renderHeader;
+    renderHeader = function () {
+      if (!DATA) return;
+      _renderHeaderOrig();
+      renderStatus();
+    };
+
     renderAll();
-    loadData();
-    setInterval(loadData, 5 * 60 * 1000);
+    refreshLive();
+    setInterval(refreshLive, REFRESH_MS);
+    setInterval(() => { if (DATA) renderStatus(); }, 5000);
+    document.addEventListener("visibilitychange", () => { if (!document.hidden) refreshLive(); });
   </script>
 </body>
 </html>
