@@ -398,7 +398,6 @@ def build_observation(group, rows, tfs_order):
             hits.append((r["id"], r["name"], tfs_hit))
             if r["resonance"]:
                 res_names.append(r["name"])
-                res_names.append(r["name"])
 
     scope = "日内（M5–H1）" if group == "intraday" else "波段（H2–D1）"
     if not hits:
