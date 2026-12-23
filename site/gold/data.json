@@ -1,25 +1,25 @@
 {
-  "updated_myt": "2026-12-24 01:28:04 MYT",
-  "updated_short": "12-24 01:28 MYT",
-  "updated_ms": 1798046884433,
-  "fresh": true,
-  "age_sec": 0,
+  "updated_myt": "2026-12-24 06:09:28 MYT",
+  "updated_short": "12-24 06:09 MYT",
+  "updated_ms": 1798063768959,
+  "fresh": false,
+  "age_sec": 568,
   "price": {
-    "display": 3603.36,
-    "bid": 3603.03,
-    "ask": 3603.69,
-    "chg_pts": 24.44,
-    "chg_pct": 0.68,
-    "bitget_raw": 3609.14,
-    "basis": 5.78,
+    "display": 3624.01,
+    "bid": 3623.68,
+    "ask": 3624.33,
+    "chg_pts": 45.34,
+    "chg_pct": 1.27,
+    "bitget_raw": 3630.04,
+    "basis": 6.03,
     "caliber_badge": "Swissquote 现货",
-    "source_note": "现货参考 Swissquote XAU/USD（3603.36）；K 线取 Bitget XAUUSDT 永续减实时基差 +5.78 对齐现货；非 XM 直接报价，与 XM GOLD# 可能差几个点"
+    "source_note": "现货参考 Swissquote XAU/USD（3624.01）；K 线取 Bitget XAUUSDT 永续减实时基差 +6.03 对齐现货；非 XM 直接报价，与 XM GOLD# 可能差几个点"
   },
   "ref_levels": {
-    "pdh": 3613.94,
-    "pdl": 3569.23,
-    "pwh": 3718.36,
-    "pwl": 3612.75
+    "pdh": 3613.69,
+    "pdl": 3568.98,
+    "pwh": 3718.11,
+    "pwl": 3612.5
   },
   "bars_count": {
     "5m": 399,
@@ -43,142 +43,132 @@
         "dir": "bull",
         "label": "偏多",
         "detail": "HH·HL",
-        "last_high": 3590.9,
-        "last_low": 3576.0
+        "last_high": 3624.7,
+        "last_low": 3604.1
       },
       "15m": {
-        "dir": "bear",
-        "label": "偏空",
-        "detail": "LH·LL",
-        "last_high": 3592.9,
-        "last_low": 3569.2
+        "dir": "range",
+        "label": "震荡",
+        "detail": "HH·LL",
+        "last_high": 3611.7,
+        "last_low": 3569.0
       },
       "30m": {
+        "dir": "range",
+        "label": "震荡",
+        "detail": "HH·LL",
+        "last_high": 3611.7,
+        "last_low": 3569.0
+      },
+      "1H": {
         "dir": "bear",
         "label": "偏空",
         "detail": "LH·LL",
-        "last_high": 3609.8,
-        "last_low": 3569.2
-      },
-      "1H": {
-        "dir": "range",
-        "label": "震荡",
-        "detail": "LH·HL",
-        "last_high": 3613.9,
-        "last_low": 3582.5
+        "last_high": 3613.7,
+        "last_low": 3569.0
       },
       "2H": {
-        "dir": "range",
-        "label": "震荡",
-        "detail": "LH·HL",
-        "last_high": 3613.9,
-        "last_low": 3582.5
+        "dir": "bear",
+        "label": "偏空",
+        "detail": "LH·LL",
+        "last_high": 3613.7,
+        "last_low": 3569.0
       },
       "4H": {
         "dir": "range",
         "label": "震荡",
         "detail": "HH·LL",
-        "last_high": 3689.3,
-        "last_low": 3568.2
+        "last_high": 3689.1,
+        "last_low": 3568.0
       },
       "1D": {
         "dir": "range",
         "label": "震荡",
         "detail": "LH·HL",
-        "last_high": 3850.1,
-        "last_low": 3612.8
+        "last_high": 3849.8,
+        "last_low": 3612.5
       }
     },
     "ema_align": {
       "5m": {
-        "dir": "mixed",
-        "label": "交错",
-        "ema20": 3590.8,
-        "ema60": 3589.9,
-        "ema120": 3593.0
+        "dir": "bull",
+        "label": "多头排列",
+        "ema20": 3620.6,
+        "ema60": 3611.8,
+        "ema120": 3605.6
       },
       "15m": {
-        "dir": "bear",
-        "label": "空头排列",
-        "ema20": 3589.3,
-        "ema60": 3594.6,
-        "ema120": 3598.9
+        "dir": "bull",
+        "label": "多头排列",
+        "ema20": 3611.6,
+        "ema60": 3603.2,
+        "ema120": 3602.4
       },
       "30m": {
-        "dir": "bear",
-        "label": "空头排列",
-        "ema20": 3592.2,
-        "ema60": 3598.6,
-        "ema120": 3609.4
+        "dir": "mixed",
+        "label": "交错",
+        "ema20": 3606.0,
+        "ema60": 3602.4,
+        "ema120": 3609.7
       },
       "1H": {
         "dir": "bear",
         "label": "空头排列",
-        "ema20": 3595.5,
-        "ema60": 3609.4,
-        "ema120": 3627.7
+        "ema20": 3603.1,
+        "ema60": 3610.0,
+        "ema120": 3626.4
       },
       "2H": {
         "dir": "bear",
         "label": "空头排列",
-        "ema20": 3601.5,
-        "ema60": 3627.8,
-        "ema120": 3652.0
+        "ema20": 3605.1,
+        "ema60": 3626.4,
+        "ema120": 3649.9
       },
       "4H": {
         "dir": "bear",
         "label": "空头排列",
-        "ema20": 3617.0,
-        "ema60": 3652.5,
-        "ema120": 3678.5
+        "ema20": 3616.2,
+        "ema60": 3650.9,
+        "ema120": 3677.2
       },
       "1D": {
         "dir": "bear",
         "label": "空头排列",
-        "ema20": 3668.8,
-        "ema60": 3789.6,
-        "ema120": 3923.0
+        "ema20": 3668.6,
+        "ema60": 3789.4,
+        "ema120": 3922.7
       }
     },
     "equal": {
-      "5m": [
-        {
-          "kind": "等高",
-          "price": 3609.8,
-          "time": "19:10"
-        }
-      ],
-      "15m": [
-        {
-          "kind": "等高",
-          "price": 3609.1,
-          "time": "21:30"
-        },
-        {
-          "kind": "等低",
-          "price": 3575.2,
-          "time": "00:15"
-        }
-      ],
+      "5m": [],
+      "15m": [],
       "30m": [
         {
-          "kind": "等高",
-          "price": 3609.1,
-          "time": "21:30"
-        },
-        {
           "kind": "等低",
-          "price": 3568.2,
+          "price": 3568.0,
           "time": "23:00"
         }
       ],
-      "1H": [],
-      "2H": [],
+      "1H": [
+        {
+          "kind": "等低",
+          "price": 3568.0,
+          "time": "23:00"
+        }
+      ],
+      "2H": [
+        {
+          "kind": "等低",
+          "price": 3568.0,
+          "time": "12-23 22:00"
+        }
+      ],
       "4H": [],
       "1D": [
         {
           "kind": "等高",
-          "price": 4149.2,
+          "price": 4148.9,
           "time": "11-10"
         }
       ]
@@ -187,113 +177,113 @@
   "fib_info": {
     "5m": {
       "leg": "up",
-      "swing_low": 3576.0,
-      "swing_high": 3590.9,
+      "swing_low": 3604.1,
+      "swing_high": 3624.7,
       "levels": {
-        "0.382": 3585.2,
-        "0.5": 3583.4,
-        "0.618": 3581.7,
-        "0.786": 3579.2
+        "0.382": 3616.8,
+        "0.5": 3614.4,
+        "0.618": 3612.0,
+        "0.786": 3608.5
       },
       "ote": [
-        3579.2,
-        3581.7
+        3608.5,
+        3612.0
       ]
     },
     "15m": {
-      "leg": "down",
-      "swing_low": 3569.2,
-      "swing_high": 3592.9,
+      "leg": "up",
+      "swing_low": 3569.0,
+      "swing_high": 3611.7,
       "levels": {
-        "0.382": 3578.3,
-        "0.5": 3581.0,
-        "0.618": 3583.8,
-        "0.786": 3587.8
+        "0.382": 3595.4,
+        "0.5": 3590.3,
+        "0.618": 3585.3,
+        "0.786": 3578.1
       },
       "ote": [
-        3583.8,
-        3587.8
+        3578.1,
+        3585.3
       ]
     },
     "30m": {
-      "leg": "down",
-      "swing_low": 3569.2,
-      "swing_high": 3609.8,
+      "leg": "up",
+      "swing_low": 3569.0,
+      "swing_high": 3611.7,
       "levels": {
-        "0.382": 3584.7,
-        "0.5": 3589.5,
-        "0.618": 3594.3,
-        "0.786": 3601.1
+        "0.382": 3595.4,
+        "0.5": 3590.3,
+        "0.618": 3585.3,
+        "0.786": 3578.1
       },
       "ote": [
-        3594.3,
-        3601.1
+        3578.1,
+        3585.3
       ]
     },
     "1H": {
-      "leg": "up",
-      "swing_low": 3582.5,
-      "swing_high": 3613.9,
+      "leg": "down",
+      "swing_low": 3569.0,
+      "swing_high": 3613.7,
       "levels": {
-        "0.382": 3601.9,
-        "0.5": 3598.2,
-        "0.618": 3594.5,
-        "0.786": 3589.3
+        "0.382": 3586.1,
+        "0.5": 3591.3,
+        "0.618": 3596.6,
+        "0.786": 3604.1
       },
       "ote": [
-        3589.3,
-        3594.5
+        3596.6,
+        3604.1
       ]
     },
     "2H": {
-      "leg": "up",
-      "swing_low": 3582.5,
-      "swing_high": 3613.9,
+      "leg": "down",
+      "swing_low": 3569.0,
+      "swing_high": 3613.7,
       "levels": {
-        "0.382": 3601.9,
-        "0.5": 3598.2,
-        "0.618": 3594.5,
-        "0.786": 3589.3
+        "0.382": 3586.1,
+        "0.5": 3591.3,
+        "0.618": 3596.6,
+        "0.786": 3604.1
       },
       "ote": [
-        3589.3,
-        3594.5
+        3596.6,
+        3604.1
       ]
     },
     "4H": {
       "leg": "down",
-      "swing_low": 3568.2,
-      "swing_high": 3689.3,
+      "swing_low": 3568.0,
+      "swing_high": 3689.1,
       "levels": {
-        "0.382": 3614.5,
-        "0.5": 3628.8,
-        "0.618": 3643.1,
-        "0.786": 3663.4
+        "0.382": 3614.2,
+        "0.5": 3628.5,
+        "0.618": 3642.8,
+        "0.786": 3663.2
       },
       "ote": [
-        3643.1,
-        3663.4
+        3642.8,
+        3663.2
       ]
     },
     "1D": {
       "leg": "down",
-      "swing_low": 3612.8,
-      "swing_high": 3850.1,
+      "swing_low": 3612.5,
+      "swing_high": 3849.8,
       "levels": {
-        "0.382": 3703.4,
-        "0.5": 3731.4,
-        "0.618": 3759.4,
-        "0.786": 3799.3
+        "0.382": 3703.2,
+        "0.5": 3731.2,
+        "0.618": 3759.2,
+        "0.786": 3799.0
       },
       "ote": [
-        3759.4,
-        3799.3
+        3759.2,
+        3799.0
       ]
     }
   },
   "observations": {
-    "intraday": "日内（M5–H1）已触发 7 项条件，包括 MACD 金叉(M15)、结构 CHoCH(M15)、回踩 OB / FVG(M5/M15)；已有结构变化，但未伴随近期流动性扫荡；其中「回踩 OB / FVG、触及关键支撑/阻力」出现跨周期共振。以上仅为客观条件记录，不构成进场指令。",
-    "swing": "波段（H2–D1）已触发 7 项条件，包括 扫下方流动性(D1)、下跌动能减弱(H2)、结构 BOS(H2/D1)；其中「结构 BOS、触及关键支撑/阻力」出现跨周期共振。以上仅为客观条件记录，不构成进场指令。"
+    "intraday": "日内（M5–H1）已触发 9 项条件，包括 扫上方流动性(M5/M30/H1)、扫下方流动性(H1)、MACD 顶背离(M5)；其中「扫上方流动性、扫下方流动性」出现跨周期共振。以上仅为客观条件记录，不构成进场指令。",
+    "swing": "波段（H2–D1）已触发 9 项条件，包括 扫下方流动性(H2/D1)、MACD 底背离(H2)、MACD 金叉(H4)；其中「扫下方流动性、结构 CHoCH」出现跨周期共振。以上仅为客观条件记录，不构成进场指令。"
   },
   "rows": [
     {
@@ -301,16 +291,32 @@
       "name": "扫上方流动性",
       "cat": "流动性",
       "cells": {
-        "5m": null,
+        "5m": {
+          "time": "05:50",
+          "price": 3624.7,
+          "tag": "前高"
+        },
         "15m": null,
-        "30m": null,
-        "1H": null,
+        "30m": {
+          "time": "04:30",
+          "price": 3620.8,
+          "tag": "前高"
+        },
+        "1H": {
+          "time": "04:00",
+          "price": 3620.8,
+          "tag": "前高"
+        },
         "2H": null,
         "4H": null,
         "1D": null
       },
-      "resonance": false,
-      "resonance_tfs": []
+      "resonance": true,
+      "resonance_tfs": [
+        "M5",
+        "M30",
+        "H1"
+      ]
     },
     {
       "id": "sweep_down",
@@ -320,24 +326,40 @@
         "5m": null,
         "15m": null,
         "30m": null,
-        "1H": null,
-        "2H": null,
+        "1H": {
+          "time": "04:00",
+          "price": 3612.5,
+          "tag": "上周低"
+        },
+        "2H": {
+          "time": "12-24 04:00",
+          "price": 3612.5,
+          "tag": "上周低"
+        },
         "4H": null,
         "1D": {
           "time": "12-22",
-          "price": 3570.8,
+          "price": 3570.5,
           "tag": "前低"
         }
       },
-      "resonance": false,
-      "resonance_tfs": []
+      "resonance": true,
+      "resonance_tfs": [
+        "H1",
+        "H2",
+        "D1"
+      ]
     },
     {
       "id": "macd_bear_div",
       "name": "MACD 顶背离",
       "cat": "MACD",
       "cells": {
-        "5m": null,
+        "5m": {
+          "time": "05:50",
+          "price": 3626.1,
+          "tag": "价新高/MACD低"
+        },
         "15m": null,
         "30m": null,
         "1H": null,
@@ -357,7 +379,11 @@
         "15m": null,
         "30m": null,
         "1H": null,
-        "2H": null,
+        "2H": {
+          "time": "12-23 22:00",
+          "price": 3569.0,
+          "tag": "价新低/MACD高"
+        },
         "4H": null,
         "1D": null
       },
@@ -389,11 +415,7 @@
         "15m": null,
         "30m": null,
         "1H": null,
-        "2H": {
-          "time": "12-23 12:00",
-          "price": 3582.5,
-          "tag": "双抬高·非背离"
-        },
+        "2H": null,
         "4H": null,
         "1D": null
       },
@@ -408,7 +430,11 @@
         "5m": null,
         "15m": null,
         "30m": null,
-        "1H": null,
+        "1H": {
+          "time": "04:00",
+          "price": 3619.3,
+          "tag": "上穿0轴"
+        },
         "2H": null,
         "4H": null,
         "1D": null
@@ -422,15 +448,15 @@
       "cat": "MACD",
       "cells": {
         "5m": null,
-        "15m": {
-          "time": "00:30",
-          "price": 3587.3,
-          "tag": "0轴下"
-        },
+        "15m": null,
         "30m": null,
         "1H": null,
         "2H": null,
-        "4H": null,
+        "4H": {
+          "time": "12-24 00:00",
+          "price": 3610.8,
+          "tag": "0轴下"
+        },
         "1D": null
       },
       "resonance": false,
@@ -458,11 +484,61 @@
       "cat": "结构",
       "cells": {
         "5m": null,
-        "15m": {
-          "time": "01:00",
-          "price": 3592.9,
+        "15m": null,
+        "30m": null,
+        "1H": {
+          "time": "04:00",
+          "price": 3613.7,
           "tag": "CHoCH多"
         },
+        "2H": {
+          "time": "12-24 04:00",
+          "price": 3613.7,
+          "tag": "CHoCH多"
+        },
+        "4H": null,
+        "1D": null
+      },
+      "resonance": true,
+      "resonance_tfs": [
+        "H1",
+        "H2"
+      ]
+    },
+    {
+      "id": "bos",
+      "name": "结构 BOS",
+      "cat": "结构",
+      "cells": {
+        "5m": {
+          "time": "05:55",
+          "price": 3624.7,
+          "tag": "BOS多"
+        },
+        "15m": null,
+        "30m": null,
+        "1H": null,
+        "2H": null,
+        "4H": null,
+        "1D": {
+          "time": "12-22",
+          "price": 3612.5,
+          "tag": "BOS空"
+        }
+      },
+      "resonance": true,
+      "resonance_tfs": [
+        "M5",
+        "D1"
+      ]
+    },
+    {
+      "id": "ob_fvg",
+      "name": "回踩 OB / FVG",
+      "cat": "SMC",
+      "cells": {
+        "5m": null,
+        "15m": null,
         "30m": null,
         "1H": null,
         "2H": null,
@@ -473,100 +549,41 @@
       "resonance_tfs": []
     },
     {
-      "id": "bos",
-      "name": "结构 BOS",
-      "cat": "结构",
-      "cells": {
-        "5m": null,
-        "15m": null,
-        "30m": null,
-        "1H": null,
-        "2H": {
-          "time": "12-23 20:00",
-          "price": 3582.5,
-          "tag": "BOS空"
-        },
-        "4H": null,
-        "1D": {
-          "time": "12-22",
-          "price": 3612.8,
-          "tag": "BOS空"
-        }
-      },
-      "resonance": true,
-      "resonance_tfs": [
-        "H2",
-        "D1"
-      ]
-    },
-    {
-      "id": "ob_fvg",
-      "name": "回踩 OB / FVG",
-      "cat": "SMC",
-      "cells": {
-        "5m": {
-          "time": "01:20",
-          "price": 3599.3,
-          "tag": "FVG空"
-        },
-        "15m": {
-          "time": "01:00",
-          "price": 3600.9,
-          "tag": "OB空"
-        },
-        "30m": null,
-        "1H": null,
-        "2H": null,
-        "4H": null,
-        "1D": null
-      },
-      "resonance": true,
-      "resonance_tfs": [
-        "M5",
-        "M15"
-      ]
-    },
-    {
       "id": "sr_touch",
       "name": "触及关键支撑/阻力",
       "cat": "位置",
       "cells": {
         "5m": {
-          "time": "01:20",
-          "price": 3598.9,
-          "tag": "支撑"
+          "time": "06:00",
+          "price": 3624.4,
+          "tag": "阻力"
         },
-        "15m": {
-          "time": "01:00",
-          "price": 3593.2,
-          "tag": "支撑"
-        },
+        "15m": null,
         "30m": {
-          "time": "00:30",
-          "price": 3585.6,
-          "tag": "支撑"
+          "time": "04:30",
+          "price": 3613.7,
+          "tag": "前日高"
         },
         "1H": {
-          "time": "00:00",
-          "price": 3584.0,
-          "tag": "支撑"
+          "time": "05:00",
+          "price": 3628.2,
+          "tag": "阻力"
         },
         "2H": {
-          "time": "12-23 22:00",
-          "price": 3569.2,
-          "tag": "前日低"
+          "time": "12-24 04:00",
+          "price": 3612.7,
+          "tag": "支撑"
         },
         "4H": {
-          "time": "12-23 20:00",
-          "price": 3569.5,
-          "tag": "支撑"
+          "time": "12-24 00:00",
+          "price": 3613.7,
+          "tag": "前日高"
         },
         "1D": null
       },
       "resonance": true,
       "resonance_tfs": [
         "M5",
-        "M15",
         "M30",
         "H1",
         "H2",
@@ -579,29 +596,29 @@
       "cat": "位置",
       "cells": {
         "5m": null,
-        "15m": {
-          "time": "01:00",
-          "price": 3598.9,
-          "tag": "EMA120+"
-        },
+        "15m": null,
         "30m": {
-          "time": "00:30",
-          "price": 3592.2,
-          "tag": "EMA20"
+          "time": "05:30",
+          "price": 3620.8,
+          "tag": "EMA200"
         },
-        "1H": null,
+        "1H": {
+          "time": "05:00",
+          "price": 3626.4,
+          "tag": "EMA120"
+        },
         "2H": {
-          "time": "12-23 20:00",
-          "price": 3603.9,
-          "tag": "EMA20"
+          "time": "12-24 04:00",
+          "price": 3626.4,
+          "tag": "EMA60"
         },
         "4H": null,
         "1D": null
       },
       "resonance": true,
       "resonance_tfs": [
-        "M15",
         "M30",
+        "H1",
         "H2"
       ]
     },
@@ -611,41 +628,27 @@
       "cat": "斐波那契",
       "cells": {
         "5m": null,
-        "15m": {
-          "time": "00:45",
-          "price": 3587.8,
-          "tag": "0.786 OTE",
-          "ratio": 0.786,
-          "ote": true,
-          "leg": "down"
-        },
-        "30m": {
-          "time": "00:30",
-          "price": 3589.5,
-          "tag": "0.5",
-          "ratio": 0.5,
-          "ote": false,
-          "leg": "down"
-        },
+        "15m": null,
+        "30m": null,
         "1H": {
-          "time": "00:00",
-          "price": 3589.3,
+          "time": "03:00",
+          "price": 3604.1,
           "tag": "0.786 OTE",
           "ratio": 0.786,
           "ote": true,
-          "leg": "up"
+          "leg": "down"
         },
         "2H": {
-          "time": "12-23 22:00",
-          "price": 3589.3,
+          "time": "12-24 02:00",
+          "price": 3604.1,
           "tag": "0.786 OTE",
           "ratio": 0.786,
           "ote": true,
-          "leg": "up"
+          "leg": "down"
         },
         "4H": {
-          "time": "12-23 16:00",
-          "price": 3614.5,
+          "time": "12-24 00:00",
+          "price": 3614.2,
           "tag": "0.382",
           "ratio": 0.382,
           "ote": false,
@@ -655,8 +658,6 @@
       },
       "resonance": true,
       "resonance_tfs": [
-        "M15",
-        "M30",
         "H1",
         "H2",
         "H4"
@@ -667,34 +668,24 @@
       "name": "放量 (≥1.8x)",
       "cat": "量能",
       "cells": {
-        "5m": {
-          "time": "01:10",
-          "price": 3598.2,
-          "tag": "1.8x"
-        },
+        "5m": null,
         "15m": null,
         "30m": null,
-        "1H": {
-          "time": "23:00",
-          "price": 3578.9,
-          "tag": "2.4x"
-        },
+        "1H": null,
         "2H": {
           "time": "12-23 22:00",
-          "price": 3578.9,
+          "price": 3578.7,
           "tag": "2.0x"
         },
         "4H": {
           "time": "12-23 20:00",
-          "price": 3578.9,
+          "price": 3578.7,
           "tag": "2.0x"
         },
         "1D": null
       },
       "resonance": true,
       "resonance_tfs": [
-        "M5",
-        "H1",
         "H2",
         "H4"
       ]
