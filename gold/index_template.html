@@ -321,6 +321,62 @@
       line-height: 1.45;
       text-align: center;
     }
+
+    /* Direction summary (draft v2): 结构 and 均线 shown separately, never merged into one word */
+    .bias-card {
+      margin: 0 0 8px;
+      padding: 10px 10px 9px;
+      background: var(--surface);
+      border: 1px solid var(--line);
+      border-radius: 14px;
+    }
+    .bias-sums { display: grid; gap: 6px; }
+    .bias-sum {
+      padding: 7px 10px 8px;
+      border-radius: 10px;
+      background: rgba(255, 255, 255, 0.035);
+      border: 1px solid var(--line-soft);
+      min-width: 0;
+    }
+    .bias-sum.current { border-color: rgba(255, 255, 255, 0.22); background: rgba(255, 255, 255, 0.06); }
+    .bias-sum-k { font-size: 11px; font-weight: 650; color: var(--muted); }
+    .bias-line { font-size: 16.5px; font-weight: 750; line-height: 1.4; margin-top: 1px; color: var(--text, #e8e8e8); }
+    .bias-line b { font-weight: 800; white-space: nowrap; }
+    .bias-line .nb { white-space: nowrap; }
+    .bias-tfs { display: grid; gap: 5px; margin-top: 8px; }
+    .bias-tfs.n4 { grid-template-columns: repeat(4, 1fr); }
+    .bias-tfs.n3 { grid-template-columns: repeat(3, 1fr); }
+    .bias-tf {
+      text-align: center;
+      padding: 5px 2px 6px;
+      border-radius: 10px;
+      background: rgba(255, 255, 255, 0.03);
+      min-width: 0;
+    }
+    .bias-tf-name { font-size: 11px; font-weight: 650; color: var(--muted); margin-bottom: 1px; }
+    .bias-tf-line { font-size: 12.5px; font-weight: 750; line-height: 1.45; white-space: nowrap; }
+    .bias-tf-line i { font-style: normal; font-weight: 600; font-size: 10.5px; color: var(--muted); margin-right: 2px; }
+    .d-bull { color: var(--up); }
+    .d-bear { color: var(--down); }
+    .d-range { color: var(--near); }
+    .d-unknown { color: var(--faint); }
+    .bias-rule { margin-top: 7px; font-size: 10.5px; color: var(--faint); line-height: 1.45; }
+    /* Watch zones (draft v3) */
+    .watch-card { margin: 0 0 8px; padding: 10px 10px 9px; background: var(--surface); border: 1px solid var(--line); border-radius: 14px; }
+    .watch-title { font-size: 13px; font-weight: 750; margin-bottom: 6px; }
+    .watch-title span { font-size: 10.5px; font-weight: 600; color: var(--muted); margin-left: 4px; }
+    .watch-side { padding: 7px 9px 7px; border-radius: 10px; background: rgba(255, 255, 255, 0.03); border-left: 3px solid var(--line); margin-top: 6px; }
+    .watch-side.short { border-left-color: var(--down); }
+    .watch-side.long { border-left-color: var(--up); }
+    .watch-side.near { border-left-color: var(--near); }
+    .watch-basis .nb, .watch-px small { white-space: nowrap; }
+    .watch-side-h { font-size: 12.5px; font-weight: 750; }
+    .watch-item { margin-top: 5px; }
+    .watch-px { font-size: 15px; font-weight: 800; }
+    .watch-px small { font-size: 10.5px; font-weight: 600; color: var(--muted); margin-left: 5px; }
+    .watch-basis { font-size: 11px; color: var(--muted); line-height: 1.45; margin-top: 1px; }
+    .watch-none { font-size: 11.5px; color: var(--faint); margin-top: 4px; }
+    .watch-note { margin-top: 7px; font-size: 10.5px; color: var(--faint); line-height: 1.45; }
   </style>
 </head>
 <body>
@@ -351,6 +407,21 @@
         波段<span class="tab-sub">H2·H4·D1</span>
       </button>
     </nav>
+
+    <section id="bias-card" class="bias-card" aria-label="方向汇总">
+      <div class="bias-sums">
+        <div id="bias-sum-intraday" class="bias-sum"></div>
+        <div id="bias-sum-swing" class="bias-sum"></div>
+      </div>
+      <div id="bias-tfs" class="bias-tfs n4"></div>
+      <p class="bias-rule">分开看结构和均线：结构看高低点，均线看 EMA20/60/120 排列。只是条件提醒，不是开仓信号。</p>
+    </section>
+
+    <section id="watch-card" class="watch-card" aria-label="关注位置">
+      <div class="watch-title">关注位置<span id="watch-scope"></span></div>
+      <div id="watch-body"></div>
+      <p class="watch-note">至少两个依据靠近才列为关注位置。到了位置仍要等确认（例如出现拒绝 K 线或小周期结构转变），位置本身不是开仓信号，请多周期一起看。价位为 Bitget XAUUSDT 永续口径。</p>
+    </section>
 
     <p id="win-note" class="win-note">--</p>
 
@@ -890,6 +961,65 @@
   /**
    * raw: {tf: array of Bitget rows}; priceNow: displayed price; basis: amount subtracted from OHLC.
    */
+  // ---- 关注位置（草稿 v3）：导出各周期的价位依据，不改变原有条件判定 ----
+  function collectLevels(dfClosed, tf, ref) {
+    const df = calcIndicators(cloneDf(dfClosed));
+    const n = df.ts.length;
+    const winStart = Math.max(0, n - TF_META[tf].window);
+    const lab = TF_META[tf].label;
+    const atr = !isnan(df.atr14[n - 1]) ? df.atr14[n - 1] : 2.0;
+    const out = { atr: pyRound(atr, 2), zones: [], sr: [], ema: [], swing: [] };
+    const scanLo = Math.max(2, n - 60);
+    for (let j = scanLo; j < n - 1; j++) {
+      const push = (kind, zLo, zHi) => out.zones.push({ kind, lo: pyRound(zLo, 1), hi: pyRound(zHi, 1), tf: lab });
+      if (df.high[j - 2] < df.low[j]) {
+        const zLo = df.high[j - 2], zHi = df.low[j];
+        const a = !isnan(df.atr14[j]) ? df.atr14[j] : 1.0;
+        if (zHi - zLo >= 0.15 * a && minOf(df.low, j + 1, n) > zHi) push("看涨FVG", zLo, zHi);
+      }
+      if (df.low[j - 2] > df.high[j]) {
+        const zLo = df.high[j], zHi = df.low[j - 2];
+        const a = !isnan(df.atr14[j]) ? df.atr14[j] : 1.0;
+        if (zHi - zLo >= 0.15 * a && maxOf(df.high, j + 1, n) < zLo) push("看跌FVG", zLo, zHi);
+      }
+      const a = !isnan(df.atr14[j]) ? df.atr14[j] : 1.0;
+      const body = df.close[j] - df.open[j];
+      const prevBody = df.close[j - 1] - df.open[j - 1];
+      if (body > 1.5 * a && prevBody < 0) {
+        const zLo = df.low[j - 1], zHi = df.open[j - 1];
+        if (minOf(df.low, j + 1, n) > zHi) push("看涨OB", zLo, zHi);
+      } else if (body < -1.5 * a && prevBody > 0) {
+        const zLo = df.open[j - 1], zHi = df.high[j - 1];
+        if (maxOf(df.high, j + 1, n) < zLo) push("看跌OB", zLo, zHi);
+      }
+    }
+    const [ph2, pl2] = fractalPivots(df, 2, 2);
+    let piv = ph2.filter((q) => Math.max(0, n - 150) <= q && q < winStart).map((q) => df.high[q]);
+    piv = piv.concat(pl2.filter((q) => Math.max(0, n - 150) <= q && q < winStart).map((q) => df.low[q]));
+    piv.sort((a, b) => a - b);
+    const clusters = [];
+    for (const v of piv) {
+      if (clusters.length && Math.abs(v - clusters[clusters.length - 1][clusters[clusters.length - 1].length - 1]) <= 0.35 * atr) clusters[clusters.length - 1].push(v);
+      else clusters.push([v]);
+    }
+    for (const cl of clusters) {
+      if (cl.length >= 2) {
+        let s = 0; for (const v of cl) s += v;
+        out.sr.push({ price: pyRound(s / cl.length, 1), touches: cl.length, tf: lab });
+      }
+    }
+    for (const k of [20, 60, 120, 200]) {
+      const v = df["ema" + k][n - 1];
+      if (!isnan(v)) out.ema.push({ k, price: pyRound(v, 1), tf: lab });
+    }
+    const [ph3, pl3] = fractalPivots(df, 3, 3);
+    const seq = alternatingPivots(df, ph3, pl3);
+    const hs = seq.filter((q) => q[1] === "H"), ls = seq.filter((q) => q[1] === "L");
+    if (hs.length) out.swing.push({ kind: "前高", price: pyRound(hs[hs.length - 1][2], 1), tf: lab });
+    if (ls.length) out.swing.push({ kind: "前低", price: pyRound(ls[ls.length - 1][2], 1), tf: lab });
+    return out;
+  }
+
   function compute(raw, opts) {
     const basis = opts.basis || 0;
     const nowMs = opts.nowMs || Date.now();
@@ -916,10 +1046,11 @@
       ref.pwh = pyRound(Math.max(...d1.high.slice(nD - 7, nD - 2)), 2);
       ref.pwl = pyRound(Math.min(...d1.low.slice(nD - 7, nD - 2)), 2);
     }
-    const tfRes = {}, tfAdd = {};
+    const tfRes = {}, tfAdd = {}, tfLv = {};
     for (const tf of TFS) {
       tfRes[tf] = evaluateTf(closed[tf], tf, ref);
       tfAdd[tf] = computeAdditions(closed[tf], tf);
+      tfLv[tf] = collectLevels(closed[tf], tf, ref);
       tfRes[tf].fib_retrace = tfAdd[tf].fib;
     }
     const rows = CONDITIONS.map((cond) => {
@@ -952,6 +1083,7 @@
       },
       states: { structure: pick(tfAdd, "structure"), ema_align: pick(tfAdd, "ema_align"), equal: pick(tfAdd, "equal") },
       fib_info: pick(tfAdd, "fib_info"),
+      levels: tfLv,
       observations: { intraday: buildObservation("intraday", rows, ["5m", "15m", "30m", "1H"]), swing: buildObservation("swing", rows, ["2H", "4H", "1D"]) },
       rows,
     };
@@ -1099,12 +1231,303 @@
     }
 
     document.querySelectorAll(".tab-btn").forEach((btn) => {
-      btn.addEventListener("click", () => renderTab(btn.dataset.tab));
+      btn.addEventListener("click", () => { renderTab(btn.dataset.tab); renderBias(); renderWatch(); });
     });
+
+    // ---- 方向汇总（草稿 v2）：结构和均线分开说，不合并成「不一致」 ----
+    function dirCls(d) { return d === "mixed" || d === "range" ? "range" : (d === "bull" || d === "bear" ? d : "unknown"); }
+    function tfBias(k) {
+      const S = DATA.states || {};
+      const st = (S.structure && S.structure[k]) || { dir: "unknown", label: "数据不足" };
+      const em = (S.ema_align && S.ema_align[k]) || { dir: "unknown", label: "数据不足" };
+      const stWord = { bull: "偏多", bear: "偏空", range: "震荡", unknown: "数据不足" }[st.dir] || st.label;
+      const emWord = { bull: "多头", bear: "空头", mixed: "交错", unknown: "数据不足" }[em.dir] || em.label;
+      return { st, em, stWord, emWord };
+    }
+    function listOf(tab) {
+      return TAB_TFS[tab].map((t) => Object.assign({ key: t.key, tf: t.label }, tfBias(t.key)));
+    }
+    function B(text, dir) { return '<b class="d-' + dirCls(dir) + '">' + esc(text) + "</b>"; }
+    function names(arr) {
+      const n = arr.map((x) => x.tf);
+      return n.length <= 1 ? n.join("") : n.slice(0, -1).join("、") + "、" + n[n.length - 1];
+    }
+    // 把一组周期按某个字段的方向分组描述，例如「H2 偏空，H4、D1 震荡」
+    function breakdown(list, field, words) {
+      const parts = [];
+      // 按周期顺序分组，同方向的相邻周期合并
+      let i = 0;
+      while (i < list.length) {
+        const d = list[i][field].dir;
+        let j = i;
+        while (j + 1 < list.length && list[j + 1][field].dir === d) j++;
+        parts.push('<span class="nb">' + esc(names(list.slice(i, j + 1)) + " ") + B(words[d] || "数据不足", d) + '</span>');
+        i = j + 1;
+      }
+      return parts.join(esc("，"));
+    }
+    const STW = { bear: "偏空", bull: "偏多", range: "震荡", unknown: "数据不足" };
+    const EMW = { bear: "空头", bull: "多头", mixed: "交错", unknown: "数据不足" };
+
+    function swingLines() {
+      const list = listOf("swing");
+      const out = [];
+      if (list.some((x) => x.st.dir === "unknown" || x.em.dir === "unknown")) {
+        return [esc("波段：有周期数据不足")];
+      }
+      const emDirs = list.map((x) => x.em.dir);
+      const stDirs = list.map((x) => x.st.dir);
+      let emaHtml, emaDir = "split";
+      if (emDirs.every((d) => d === "bear")) { emaHtml = B("均线偏空", "bear"); emaDir = "bear"; }
+      else if (emDirs.every((d) => d === "bull")) { emaHtml = B("均线偏多", "bull"); emaDir = "bull"; }
+      else if (emDirs.every((d) => d === "mixed")) { emaHtml = B("均线交错", "mixed"); emaDir = "mixed"; }
+      else emaHtml = esc("均线 ") + breakdown(list, "em", EMW);
+
+      let stHtml;
+      if (emaDir === "bear" || emaDir === "bull") {
+        const want = emaDir, opp = want === "bear" ? "bull" : "bear";
+        const word = want === "bear" ? "偏空" : "偏多";
+        const oppWord = want === "bear" ? "偏多" : "偏空";
+        if (stDirs.every((d) => d === want)) stHtml = esc("结构也") + B(word, want);
+        else if (stDirs.every((d) => d === "range")) stHtml = esc("结构") + B("还在震荡", "range");
+        else if (stDirs.every((d) => d === opp)) stHtml = esc("结构仍") + B(oppWord, opp) + esc("，还没跟上均线");
+        else stHtml = esc("结构还没全部跟上均线（") + breakdown(list, "st", STW) + esc("）");
+      } else {
+        if (stDirs.every((d) => d === stDirs[0])) {
+          const d = stDirs[0];
+          stHtml = esc("结构") + B(d === "range" ? "震荡" : STW[d], d);
+        } else stHtml = esc("结构 ") + breakdown(list, "st", STW);
+      }
+      out.push(esc("波段：") + emaHtml + esc("，") + stHtml);
+      return out;
+    }
+
+    function intradayLines() {
+      const list = listOf("intraday");
+      const h1 = list.find((x) => x.key === "1H");
+      const small = list.filter((x) => x.key !== "1H");
+      if (list.some((x) => x.st.dir === "unknown" || x.em.dir === "unknown")) return [esc("日内：有周期数据不足")];
+      // H1
+      let h1Html, h1Dir = "split";
+      if (h1.st.dir === h1.em.dir && (h1.st.dir === "bull" || h1.st.dir === "bear")) {
+        h1Dir = h1.st.dir;
+        h1Html = B("H1 " + (h1Dir === "bull" ? "偏多" : "偏空"), h1Dir);
+      } else if (h1.st.dir === "range" && h1.em.dir === "mixed") {
+        h1Dir = "range";
+        h1Html = B("H1 震荡", "range");
+      } else {
+        h1Html = esc("H1 结构") + B(h1.stWord, h1.st.dir) + esc("、均线") + B(h1.emWord, h1.em.dir);
+      }
+      // 小周期均线
+      const se = small.map((x) => x.em.dir);
+      let smallHtml;
+      const rel = (d) => h1Dir === "bull" || h1Dir === "bear" ? (d === h1Dir ? "也" : "仍") : "";
+      if (se.every((d) => d === "bull")) smallHtml = esc("小周期均线" + rel("bull")) + B("偏多", "bull");
+      else if (se.every((d) => d === "bear")) smallHtml = esc("小周期均线" + rel("bear")) + B("偏空", "bear");
+      else if (se.every((d) => d === "mixed")) smallHtml = esc("小周期均线") + B("交错", "mixed");
+      else smallHtml = esc("小周期均线：") + breakdown(small, "em", EMW);
+      const lines = [esc("日内：") + h1Html + esc("，") + smallHtml];
+      // 第二行：小周期结构，只有不全一致或与 H1 不同才值得写；一致时也简短写一句
+      const ss = small.map((x) => x.st.dir);
+      let stHtml;
+      if (ss.every((d) => d === ss[0])) {
+        const d = ss[0];
+        stHtml = esc("小周期结构") + B(STW[d], d);
+      } else stHtml = esc("小周期结构 ") + breakdown(small, "st", STW);
+      lines.push(stHtml);
+      return lines;
+    }
+
+    function renderBias() {
+      if (!DATA) return;
+      const sums = { intraday: intradayLines(), swing: swingLines() };
+      for (const tab of ["intraday", "swing"]) {
+        const el = document.getElementById("bias-sum-" + tab);
+        el.className = "bias-sum" + (tab === currentTab ? " current" : "");
+        el.innerHTML = '<div class="bias-sum-k">' + (tab === "swing" ? "波段 H2·H4·D1" : "日内 M5·M15·M30·H1") + "</div>" +
+          sums[tab].map((l) => '<div class="bias-line">' + l + "</div>").join("");
+      }
+      const list = listOf(currentTab);
+      const box = document.getElementById("bias-tfs");
+      box.className = "bias-tfs n" + list.length;
+      box.innerHTML = list.map((x) =>
+        '<div class="bias-tf"><div class="bias-tf-name">' + esc(x.tf) + '</div>' +
+        '<div class="bias-tf-line"><i>结构</i><span class="d-' + dirCls(x.st.dir) + '">' + esc(x.stWord) + '</span></div>' +
+        '<div class="bias-tf-line"><i>均线</i><span class="d-' + dirCls(x.em.dir) + '">' + esc(x.emWord) + '</span></div></div>'
+      ).join("");
+    }
+
+    // ---- 关注位置（草稿 v3）----
+    function watchEvidence(tab) {
+      const L = DATA.levels || {};
+      const keys = TAB_TFS[tab].map((t) => t.key);
+      const labels = TAB_TFS[tab].map((t) => t.label);
+      const ev = [];
+      const atrs = keys.map((k) => L[k] && L[k].atr).filter((v) => v > 0).sort((a, b) => a - b);
+      const atrRef = atrs.length ? atrs[Math.floor(atrs.length / 2)] : 5;
+      for (const k of keys) {
+        const lv = L[k];
+        if (!lv) continue;
+        for (const z of lv.zones) ev.push({ lo: z.lo, hi: z.hi, label: z.tf + " " + z.kind, cat: "zone" });
+        for (const s of lv.sr) ev.push({ lo: s.price, hi: s.price, label: s.tf + " 关键位(" + s.touches + "触)", cat: "sr" });
+        for (const e of lv.ema) ev.push({ lo: e.price, hi: e.price, label: e.tf + " EMA" + e.k, cat: "ema" });
+        for (const s of lv.swing) ev.push({ lo: s.price, hi: s.price, label: s.tf + " " + s.kind, cat: "swing" });
+        const f = DATA.fib_info && DATA.fib_info[k];
+        if (f && f.ote) ev.push({ lo: Math.min(f.ote[0], f.ote[1]), hi: Math.max(f.ote[0], f.ote[1]), label: labels[keys.indexOf(k)] + " 斐波那契0.618–0.786", cat: "fib" });
+        const eq = DATA.states && DATA.states.equal && DATA.states.equal[k];
+        for (const it of (eq || [])) ev.push({ lo: it.price, hi: it.price, label: labels[keys.indexOf(k)] + " " + it.kind, cat: "eq" });
+      }
+      const ref = DATA.ref_levels || {};
+      for (const [k, lab] of [["pdh", "前日高"], ["pdl", "前日低"], ["pwh", "上周高"], ["pwl", "上周低"]]) {
+        if (ref[k]) ev.push({ lo: ref[k], hi: ref[k], label: lab, cat: "ref" });
+      }
+      return { ev, atrRef };
+    }
+    function gapOf(a, b) { return Math.max(0, Math.max(a.lo, b.lo) - Math.min(a.hi, b.hi)); }
+    function clusterWatch(ev, tol, maxSpan) {
+      const sorted = ev.slice().sort((a, b) => (a.lo + a.hi) / 2 - (b.lo + b.hi) / 2);
+      const used = new Array(sorted.length).fill(false);
+      const clusters = [];
+      for (let i = 0; i < sorted.length; i++) {
+        if (used[i]) continue;
+        const members = [sorted[i]];
+        used[i] = true;
+        let lo = sorted[i].lo, hi = sorted[i].hi;
+        let grew = true;
+        while (grew) {
+          grew = false;
+          for (let j = i + 1; j < sorted.length; j++) {
+            if (used[j]) continue;
+            const m = sorted[j];
+            if (m.lo > hi + tol) break;
+            const g = gapOf({ lo, hi }, m);
+            const nlo = Math.min(lo, m.lo), nhi = Math.max(hi, m.hi);
+            if (g <= tol && nhi - nlo <= maxSpan) { members.push(m); used[j] = true; lo = nlo; hi = nhi; grew = true; }
+          }
+        }
+        clusters.push({ lo, hi, members });
+      }
+      return clusters;
+    }
+    // 把依据按类型合并，例如「均线 M5 EMA20/60 · M15 EMA20」「关键位 M5/M15/H1」
+    function compactBasis(labels) {
+      const TFORD = ["M5", "M15", "M30", "H1", "H2", "H4", "D1"];
+      const groups = new Map();
+      const plain = [];
+      const add = (key, tf, extra) => {
+        if (!groups.has(key)) groups.set(key, new Map());
+        const m = groups.get(key);
+        if (!m.has(tf)) m.set(tf, []);
+        if (extra && !m.get(tf).includes(extra)) m.get(tf).push(extra);
+      };
+      for (const l of labels) {
+        let m;
+        if ((m = l.match(/^(M\d+|H\d+|D1) EMA(\d+)$/))) add("均线", m[1], "EMA" + m[2]);
+        else if ((m = l.match(/^(M\d+|H\d+|D1) 关键位/))) add("关键位", m[1]);
+        else if ((m = l.match(/^(M\d+|H\d+|D1) (看涨FVG|看跌FVG|看涨OB|看跌OB|前高|前低|等高|等低|斐波那契0\.618–0\.786)$/))) add(m[2], m[1]);
+        else if (!plain.includes(l)) plain.push(l);
+      }
+      const order = ["看跌FVG", "看跌OB", "看涨FVG", "看涨OB", "关键位", "均线", "斐波那契0.618–0.786", "前高", "前低", "等高", "等低"];
+      const keys = Array.from(groups.keys()).sort((a, b) => order.indexOf(a) - order.indexOf(b));
+      const out = [];
+      for (const k of keys) {
+        const m = groups.get(k);
+        const tfs = Array.from(m.keys()).sort((a, b) => TFORD.indexOf(a) - TFORD.indexOf(b));
+        if (k === "均线") out.push("均线 " + tfs.map((tf) => tf + " " + m.get(tf).sort((a, b) => Number(a.slice(3)) - Number(b.slice(3))).join("/")).join(" · "));
+        else out.push(k + " " + tfs.join("/"));
+      }
+      return out.concat(plain).map((s) => '<span class="nb">' + esc(s) + "</span>").join(" · ");
+    }
+    function fmtLv(v) { return Number(v).toLocaleString("en-US", { minimumFractionDigits: 1, maximumFractionDigits: 1 }); }
+    function renderWatch() {
+      if (!DATA) return;
+      const body = document.getElementById("watch-body");
+      const price = Number(DATA.price && DATA.price.display);
+      document.getElementById("watch-scope").textContent = (currentTab === "swing" ? "波段 H2·H4·D1" : "日内 M5·M15·M30·H1") + " 的依据";
+      if (!DATA.levels || !isFinite(price)) {
+        body.innerHTML = '<div class="watch-none">等待实时数据…</div>';
+        return;
+      }
+      const { ev, atrRef } = watchEvidence(currentTab);
+      // 合并距离：日内用较小周期的波动，波段放宽一些，但都限制在几个点内
+      const tol = currentTab === "swing" ? Math.min(4, Math.max(2, 0.15 * atrRef)) : Math.min(2.5, Math.max(1.5, 0.25 * atrRef));
+      const maxSpan = currentTab === "swing" ? 12 : 6;
+      const clusters = clusterWatch(ev, tol, maxSpan);
+      const shorts = [], longs = [], nears = [];
+      const cands = [];
+      for (const c of clusters) {
+        const labels = [];
+        for (const m of c.members) if (!labels.includes(m.label)) labels.push(m.label);
+        if (labels.length < 2) continue;
+        cands.push({ lo: c.lo, hi: c.hi, labels, members: c.members.slice() });
+      }
+      // 同一侧相互重叠的位置合并成一个区间
+      const mergeSide = (list) => {
+        list.sort((a, b) => a.lo - b.lo);
+        const out = [];
+        for (const it of list) {
+          const last = out[out.length - 1];
+          if (last && it.lo <= last.hi) {
+            last.hi = Math.max(last.hi, it.hi);
+            for (const l of it.labels) if (!last.labels.includes(l)) last.labels.push(l);
+          } else out.push({ lo: it.lo, hi: it.hi, labels: it.labels.slice() });
+        }
+        return out;
+      };
+      const sRaw = [], lRaw = [];
+      for (const it of cands) {
+        if (it.lo > price) sRaw.push(it);
+        else if (it.hi < price) lRaw.push(it);
+        else nears.push(it);
+      }
+      shorts.push(...mergeSide(sRaw));
+      longs.push(...mergeSide(lRaw));
+      shorts.sort((a, b) => a.lo - b.lo);
+      longs.sort((a, b) => b.hi - a.hi);
+      // 单一的宽区间依据（如大周期 FVG）若盖住已列出的位置，作为补充依据列出，不扩大区间
+      const attachWide = (items) => {
+        for (const it of items) {
+          for (const c of clusters) {
+            const labs = [];
+            for (const m of c.members) if (!labs.includes(m.label)) labs.push(m.label);
+            if (labs.length !== 1) continue;
+            if (c.hi - c.lo <= maxSpan) continue;
+            if (c.lo <= it.hi && it.lo <= c.hi && !it.labels.includes(labs[0])) it.labels.push(labs[0]);
+          }
+        }
+      };
+      attachWide(shorts); attachWide(longs); attachWide(nears);
+      const sideHtml = (side, list) => {
+        const title = side === "short" ? "上方 · 适合关注做空" : "下方 · 适合关注做多";
+        let s = '<div class="watch-side ' + side + '"><div class="watch-side-h d-' + (side === "short" ? "bear" : "bull") + '">' + title + "</div>";
+        if (!list.length) s += '<div class="watch-none">暂无两个以上依据靠近的位置</div>';
+        for (const it of list.slice(0, 3)) {
+          const px = it.hi - it.lo >= 0.3 ? fmtLv(it.lo) + " – " + fmtLv(it.hi) : fmtLv((it.lo + it.hi) / 2);
+          const dist = it.testing ? "现价正在此区间" : "距现价 " + fmtLv(side === "short" ? it.lo - price : price - it.hi) + " 点";
+          s += '<div class="watch-item"><div class="watch-px">' + px + "<small>&nbsp;" + dist + "</small></div>" +
+            '<div class="watch-basis">' + compactBasis(it.labels) + "</div></div>";
+        }
+        return s + "</div>";
+      };
+      const em = (DATA.states && DATA.states.ema_align) || {};
+      const sw = ["2H", "4H", "1D"].map((k) => em[k] && em[k].dir);
+      const order = sw.every((d) => d === "bull") ? ["long", "short"] : ["short", "long"];
+      const nearsM = mergeSide(nears);
+      nears.length = 0; nears.push(...nearsM);
+      const nearHtml = nears.length ? '<div class="watch-side near"><div class="watch-side-h d-range">现价附近 · 多空都要看确认</div>' + nears.map((it) => {
+        const px = it.hi - it.lo >= 0.3 ? fmtLv(it.lo) + " – " + fmtLv(it.hi) : fmtLv((it.lo + it.hi) / 2);
+        return '<div class="watch-item"><div class="watch-px">' + px + "<small>&nbsp;现价在区间内</small></div>" +
+          '<div class="watch-basis">' + compactBasis(it.labels) + "</div></div>";
+      }).join("") + "</div>" : "";
+      body.innerHTML = nearHtml + order.map((s) => sideHtml(s, s === "short" ? shorts : longs)).join("");
+      window.__WATCH__ = { price, tol, atrRef, shorts, longs, nears, order, clusters };
+    }
 
     function renderAll() {
       renderHeader();
       renderTab(currentTab);
+      renderBias();
+      renderWatch();
     }
     function applyFreshness() {
       if (!DATA || !DATA.updated_ms) return;
